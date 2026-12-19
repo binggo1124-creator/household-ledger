@@ -91,6 +91,23 @@ svg text{font-family:inherit}
 .chipdot{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:-1px}
 .calleg .lg{cursor:pointer;padding:2px 8px;border-radius:99px;background:#f3f4f6;color:var(--text)}
 .calleg .lg.off{opacity:.35;text-decoration:line-through}
+/* 어린이 화면 */
+.kidhero{background:linear-gradient(135deg,#ecfdf5,#eff6ff);border-color:#bfdbfe}
+.wealth{display:flex;align-items:center;justify-content:space-around;gap:10px;flex-wrap:wrap;text-align:center;margin-top:8px}
+.wealth .we{font-size:34px}.wealth .big{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}.wealth .lbl{font-size:13px;color:var(--sub)}
+.wealth .plus{font-size:26px;color:var(--sub);font-weight:700}
+.bar.big{height:18px}
+.badges{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.badge{text-align:center;border:1px dashed #d1d5db;border-radius:12px;padding:8px 4px;font-size:12px;filter:grayscale(1);opacity:.55}
+.badge.on{filter:none;opacity:1;border:1px solid #fcd34d;background:#fffbeb;font-weight:600}
+.badge .be{font-size:26px}.badge .bh{font-size:10px;color:var(--sub);font-weight:400}
+.kidsteps{display:flex;flex-direction:column;gap:12px;margin-bottom:12px}
+.kstep{display:flex;gap:12px;align-items:flex-start}.kstep input{margin-top:6px;max-width:220px}
+.kn{flex:none;width:30px;height:30px;border-radius:50%;background:#111827;color:#fff;text-align:center;line-height:30px;font-weight:700}
+.kpin{width:120px;text-align:right}
+.goalbig{font-size:46px;text-align:center;margin:6px 0}.goalbig span{font-size:22px;font-weight:800;color:var(--sav);margin-left:8px;vertical-align:middle}
+.goaldone{background:#fffbeb;border-color:#fcd34d}
+@media(max-width:700px){.badges{grid-template-columns:repeat(2,1fr)}}
 @media print{header,nav,.noprint{display:none!important}section{display:block!important}}
 </style>
 </head>
@@ -165,6 +182,9 @@ svg text{font-family:inherit}
 <section id="settings"></section>
 <!-- 도움말 -->
 <section id="stash"></section>
+<section id="kplan"></section>
+<section id="kbank"></section>
+<section id="kgoal"></section>
 <section id="help" class="help"></section>
 </main>
 </div>
@@ -191,8 +211,8 @@ const NATURE_LABEL = {fixed:'고정비',variable:'변동비'};
 const ASSET_TYPES = ['현금/입출금','예금/적금','투자(주식/ETF/펀드)','연금(IRP/연금저축/퇴직)','부동산(보증금 포함)','자동차/기타'];
 const DEBT_TYPES = ['주택담보대출','전세자금대출','신용대출','마이너스통장','카드론/현금서비스','학자금대출','자동차할부','기타'];
 const TABS_ADULT = [['dash','📊 대시보드'],['tx','✏️ 가계부'],['fixed','📌 고정비'],['budget','🎯 예산'],['debt','💳 부채'],['asset','🏦 자산'],['goal','🚩 목표'],['analysis','📈 분석'],['roadmap','🗺️ 재무로드맵'],['stash','🤫 내 비상금'],['settings','⚙️ 계정·가족·백업'],['help','❓ 사용법']];
-const TABS_KID = [['dash','📊 내 용돈'],['tx','✏️ 용돈기입장'],['analysis','📈 분석'],['settings','⚙️ 내 계정'],['help','❓ 사용법']];
-const TABS_VIEWKID = [['dash','📊 용돈 현황'],['tx','🧾 용돈기입장'],['analysis','📈 분석']];
+const TABS_KID = [['dash','📊 내 용돈'],['tx','✏️ 용돈기입장'],['kplan','🗓️ 용돈 계획'],['kbank','🐷 저금통·내 재산'],['kgoal','🚩 꿈 목표'],['analysis','📈 분석'],['settings','⚙️ 내 계정'],['help','❓ 사용법']];
+const TABS_VIEWKID = [['dash','📊 용돈 현황'],['tx','🧾 용돈기입장'],['kplan','🗓️ 용돈 계획'],['kbank','🐷 저금통·재산'],['kgoal','🚩 꿈 목표'],['analysis','📈 분석']];
 const PALETTE = ['#2563eb','#e11d48','#059669','#d97706','#7c3aed','#0891b2','#db2777','#65a30d','#ea580c','#4f46e5','#0d9488','#a16207','#9333ea','#64748b'];
 
 /* =========================================================
@@ -542,7 +562,7 @@ async function startSession(acc, dek, priv){
 }
 async function logout(silent){
   await saveChain; SES=null; VIEW=null; pending=null; S.calEdit=null; S.calHide=[]; hideBanner();
-  ['dash','fixed','budget','debt','asset','goal','analysis','roadmap','stash','settings','help'].forEach(id=>{ const e=$(id); if(e) e.innerHTML=''; });
+  ['dash','fixed','budget','debt','asset','goal','analysis','roadmap','stash','kplan','kbank','kgoal','settings','help'].forEach(id=>{ const e=$(id); if(e) e.innerHTML=''; });
   $('txTable').innerHTML='';
   showLogin();
 }
@@ -821,39 +841,200 @@ function calDel(id, onlyDate){ const ev=calEvents().find(x=>x.id===id); if(!ev||
 /* =========================================================
    화면: 자녀 대시보드 (수입·지출만)
    ========================================================= */
+/* =========================================================
+   👧👦 어린이 재무 교실: 내 재산 · 용돈 계획 · 꿈 목표 · 배지
+   - 지갑(쓸 수 있는 돈)과 저금통(모아 둔 돈)을 나눠서 보여줍니다
+   - 저금통 기록(kidSave)은 지출이 아니라 '내 돈을 옮겨 둔 것'
+   ========================================================= */
+const GOAL_EMOJI = ['🚲','🎮','📱','🎁','📚','👟','🎧','⚽','🧸','✈️','💻','💰'];
+const kidSaves = () => (P().kidSave = P().kidSave || []);
+const kidGoals = () => (P().goals = P().goals || []);
+function kidWallet(){ const p=P(); const s=kidSaves();
+  return sumBy(p.tx,'income') - sumBy(p.tx,'expense') - s.filter(x=>x.type==='in').reduce((a,x)=>a+x.amount,0) + s.filter(x=>x.type==='out').reduce((a,x)=>a+x.amount,0); }
+function kidBank(goalId){ return kidSaves().filter(x=>goalId===undefined || (x.goalId||'')===goalId).reduce((a,x)=>a+(x.type==='in'?x.amount:-x.amount),0); }
+function kidPlan(m){ const p=P(); p.kidPlans=p.kidPlans||{};
+  if(!p.kidPlans[m]){ const prev=Object.keys(p.kidPlans).filter(k=>k<m).sort().pop(); return prev? {...JSON.parse(JSON.stringify(p.kidPlans[prev])), copied:true} : {income:0,save:0,cats:{}}; }
+  return p.kidPlans[m]; }
+function weeksLeft(date){ return Math.max(1, Math.ceil((parseD(date)-parseD(todayStr()))/864e5/7)); }
+const face = r => r<=0.7?'😊':r<=1?'😐':'😟';
+
+function kidBadges(){
+  const p=P(), m=todayStr().slice(0,7), s=kidSaves();
+  const depMonth = k => s.some(x=>x.type==='in' && ym(x.date)===addMonths(m,-k));
+  const last=addMonths(m,-1), lp=p.kidPlans?.[last], lSpent=sumBy(p.tx.filter(t=>ym(t.date)===last),'expense');
+  return [
+    ['🐣','첫 기록', p.tx.length>0, '용돈기입장에 처음 적기'],
+    ['📒','기록왕', p.tx.filter(t=>ym(t.date)===m).length>=10, '이번 달 10번 이상 기록'],
+    ['🗓️','계획 세우기', !!p.kidPlans?.[m], '이번 달 용돈 계획 세우기'],
+    ['🏅','계획 지킴이', !!lp && lp.income>0 && lSpent <= lp.income-lp.save, '지난달 계획보다 적게 쓰기'],
+    ['🐷','저금 시작', s.some(x=>x.type==='in'), '저금통에 처음 저금하기'],
+    ['💪','3달 연속 저금', depMonth(0)&&depMonth(1)&&depMonth(2), '3달 연속으로 저금하기'],
+    ['🌟','저금 10만원', kidBank()>=100000, '저금통에 10만원 모으기'],
+    ['🏆','꿈 이루기', kidGoals().some(g=>g.done), '목표 달성하기'],
+  ];
+}
+function badgeHtml(){ return `<div class="badges">${kidBadges().map(([e,n,ok,h])=>`<div class="badge ${ok?'on':''}" title="${h}"><div class="be">${e}</div><div>${n}</div><div class="bh">${ok?'획득!':h}</div></div>`).join('')}</div>`; }
+
+/* ---- 대시보드 ---- */
 function renderKidDash(){
   const m=S.month, s=monthStats(m), prev=monthStats(addMonths(m,-1)), p=P(); const [Y,M]=m.split('-').map(Number);
-  const allBal = sumBy(p.tx,'income') - sumBy(p.tx,'expense');
-  const months=[...Array(6)].map((_,i)=>addMonths(m,i-5)); const st=months.map(monthStats);
-  const recent=[...s.L].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,10);
-  const tips=[]; const top=catBreakdown(s.L,'expense')[0];
+  const wallet=kidWallet(), bank=kidBank(), plan=kidPlan(m), planned=!!p.kidPlans?.[m];
+  const spendPlan = Math.max(0, plan.income - plan.save);
+  const isCur = m===todayStr().slice(0,7), daysLeft = isCur? daysInMonth(m)-new Date().getDate()+1 : 0;
+  const leftToSpend = spendPlan - s.exp;
+  const goals=kidGoals().filter(g=>!g.done);
+  const tips=[];
   if(!p.tx.length) tips.push(['tip','용돈을 받거나 돈을 쓰면 <b>✏️ 용돈기입장</b>에 바로 적어보세요!']);
-  if(s.inc && s.exp>s.inc) tips.push(['warn',`이번 달 받은 돈보다 ${won(s.exp-s.inc)} 더 썼어요. 다음엔 꼭 필요한 것만 사 볼까요?`]);
-  if(s.inc && s.exp<=s.inc) tips.push(['good',`이번 달 ${won(s.inc-s.exp)} 남았어요 👍 남은 돈을 모으면 큰 돈이 돼요!`]);
-  if(top) tips.push(['tip',`가장 많이 쓴 곳: <b>${esc(top[0])}</b> ${won(top[1])}`]);
+  if(!planned && !VIEW.readOnly) tips.push(['tip','🗓️ <b>용돈 계획</b>을 세우면 한 달 동안 돈이 모자라지 않아요!']);
+  if(planned && s.exp>spendPlan) tips.push(['warn',`계획보다 ${won(s.exp-spendPlan)} 더 썼어요. 남은 날은 꼭 필요한 것만 사 볼까요?`]);
+  if(planned && isCur && leftToSpend>0) tips.push(['good',`계획대로라면 남은 ${daysLeft}일 동안 <b>하루 ${won(leftToSpend/daysLeft)}</b>씩 쓸 수 있어요.`]);
   if(prev.exp && s.exp<prev.exp) tips.push(['good',`지난달보다 ${won(prev.exp-s.exp)} 덜 썼어요. 잘하고 있어요!`]);
+  if(wallet<0) tips.push(['warn','지갑 돈이 0원보다 적게 나와요. 빠뜨린 용돈 기록이 없는지 확인해 보세요.']);
   $('dash').innerHTML = `
-  <div class="row between"><h2 style="margin:0 0 12px">${Y}년 ${M}월 용돈 — ${relIcon(VIEW.acc)} ${esc(VIEW.acc.name)}</h2>${VIEW.readOnly?'':'<button class="btn" onclick="go(\'tx\')">+ 적기</button>'}</div>
-  <div class="grid g4">
+  <div class="row between"><h2 style="margin:0 0 12px">${Y}년 ${M}월 — ${relIcon(VIEW.acc)} ${esc(VIEW.acc.name)}의 용돈</h2>${VIEW.readOnly?'':'<div class="row"><button class="btn" onclick="go(\'tx\')">+ 적기</button><button class="btn sub" onclick="go(\'kbank\')">🐷 저금하기</button></div>'}</div>
+  <div class="card kidhero">
+    <div class="row between"><h3 style="margin:0">💎 내 재산</h3><span class="muted">지갑 + 저금통</span></div>
+    <div class="wealth"><div><div class="we">💵</div><div class="lbl">지갑 (쓸 수 있는 돈)</div><div class="big">${won(wallet)}</div></div>
+      <div class="plus">+</div><div><div class="we">🐷</div><div class="lbl">저금통 (모아 둔 돈)</div><div class="big sav">${won(bank)}</div></div>
+      <div class="plus">=</div><div><div class="we">💎</div><div class="lbl">내 재산 전부</div><div class="big inc">${won(wallet+bank)}</div></div></div>
+  </div>
+  <div class="grid g4" style="margin-top:14px">
     <div class="card kpi"><div class="lbl">이번 달 받은 돈</div><div class="val inc">${won(s.inc)}</div></div>
-    <div class="card kpi"><div class="lbl">이번 달 쓴 돈</div><div class="val exp">${won(s.exp)}</div></div>
-    <div class="card kpi"><div class="lbl">이번 달 남은 돈</div><div class="val" style="color:${s.inc-s.exp>=0?'var(--text)':'var(--exp)'}">${won(s.inc-s.exp)}</div></div>
-    <div class="card kpi"><div class="lbl">지금 가진 돈 (전체 남은 돈)</div><div class="val sav">${won(allBal)}</div><div class="hint">받은 돈 전체 − 쓴 돈 전체</div></div>
+    <div class="card kpi"><div class="lbl">이번 달 쓴 돈 ${planned?`<span class="tag">계획 ${man(spendPlan)}</span>`:''}</div><div class="val exp">${won(s.exp)}</div>${planned?progress(s.exp,spendPlan,'var(--var)'):''}</div>
+    <div class="card kpi"><div class="lbl">이번 달 저금</div><div class="val sav">${won(kidSaves().filter(x=>x.type==='in'&&ym(x.date)===m).reduce((a,x)=>a+x.amount,0))}</div><div class="hint">${planned&&plan.save?`목표 ${won(plan.save)}`:''}</div></div>
+    <div class="card kpi"><div class="lbl">계획대로 쓸 수 있는 돈</div><div class="val" style="color:${leftToSpend>=0?'var(--text)':'var(--exp)'}">${planned?won(leftToSpend):'계획 없음'}</div><div class="hint">${planned?face(spendPlan? s.exp/spendPlan:0)+' 계획 '+pct(s.exp,spendPlan)+'% 사용':'🗓️ 용돈 계획을 세워보세요'}</div></div>
   </div>
   <div class="grid g2" style="margin-top:14px">
-    <div class="card"><h3>💡 한마디</h3>${tips.map(t=>`<div class="tip ${t[0]==='tip'?'':t[0]}">${t[1]}</div>`).join('')}</div>
+    <div class="card"><h3>💡 한마디</h3>${tips.map(t=>`<div class="tip ${t[0]==='tip'?'':t[0]}">${t[1]}</div>`).join('')||'<div class="tip good">오늘도 잘하고 있어요! 👍</div>'}</div>
+    <div class="card"><h3>🚩 꿈 목표</h3>${goals.length? goals.map(goalMini).join('') : `<p class="muted">갖고 싶은 것이나 하고 싶은 것을 목표로 정해 보세요.</p>${VIEW.readOnly?'':'<button class="btn sm" onclick="go(\'kgoal\')">+ 목표 만들기</button>'}`}</div>
+    <div class="card"><h3>🏅 내 배지</h3>${badgeHtml()}</div>
     <div class="card"><h3>🍩 어디에 썼을까? (${M}월)</h3>${donut(catBreakdown(s.L,'expense'))}</div>
-    <div class="card"><h3>📅 최근 6개월</h3>${barChart(months.map(x=>+x.slice(5)+'월'),[{name:'받은 돈',color:'var(--inc)',data:st.map(x=>x.inc)},{name:'쓴 돈',color:'var(--exp)',data:st.map(x=>x.exp)}])}</div>
-    <div class="card"><h3>🧾 최근 기록</h3><table>${recent.map(txRow).join('')||'<tr><td class="muted">기록 없음</td></tr>'}</table></div>
   </div>`;
 }
+function goalMini(g){ const cur=kidBank(g.id), left=Math.max(0,g.target-cur);
+  return `<div style="margin:10px 0"><div class="row between"><b>${g.emoji||'🎯'} ${esc(g.name)}</b><span class="muted">${won(cur)} / ${won(g.target)}</span></div>
+   <div class="bar big"><i style="width:${Math.min(100,cur/g.target*100)}%;background:var(--sav)"></i></div>
+   <div class="muted">${left?`${g.date?`${g.date}까지 `:''}남은 돈 ${won(left)}${g.date?` · 매주 ${won(left/weeksLeft(g.date))}씩`:''}`:'🎉 다 모았어요!'}</div></div>`; }
+
+/* ---- 🗓️ 용돈 계획 (예산) ---- */
+function renderKidPlan(){
+  const m=S.month, p=P(), plan=kidPlan(m), saved=!!p.kidPlans?.[m], s=monthStats(m), spent=Object.fromEntries(catBreakdown(s.L,'expense'));
+  const ro=VIEW.readOnly?'disabled':'';
+  const lastInc = monthStats(addMonths(m,-1)).inc;
+  const catSum = Object.values(plan.cats||{}).reduce((a,b)=>a+b,0);
+  const free = plan.income - plan.save - catSum;
+  const rows = cats('variable').map(c=>{ const b=plan.cats?.[c]||0, u=spent[c]||0;
+    return `<tr><td>${esc(c)}</td><td><input ${ro} class="kpin" data-c="${esc(c)}" value="${b?b.toLocaleString('ko-KR'):''}" placeholder="0" onblur="fmtInput(this)"></td><td class="num">${won(u)}</td><td style="width:32%">${b?progress(u,b,'var(--var)'):''}</td><td class="num">${b?face(u/b)+(u>b?` <span class="exp">${man(u-b)} 넘음</span>`:` ${man(b-u)} 남음`):''}</td></tr>`; }).join('');
+  $('kplan').innerHTML = `
+  <div class="card"><h3>🗓️ ${+m.slice(5)}월 용돈 계획 ${saved?'<span class="tag sav">저장됨</span>':plan.copied?'<span class="tag var">지난달 계획을 불러왔어요 — 확인 후 저장하세요</span>':''}</h3>
+   <div class="kidsteps">
+    <div class="kstep"><div class="kn">1</div><div><b>이번 달 받을 용돈은 얼마예요?</b><div class="muted">${lastInc?`지난달에는 ${won(lastInc)} 받았어요`:'용돈, 세뱃돈 등 받을 돈을 모두 더해요'}</div>
+      <input ${ro} id="kpInc" value="${plan.income?plan.income.toLocaleString('ko-KR'):''}" placeholder="예: 40,000" onblur="fmtInput(this);kidPlanPreview()"></div></div>
+    <div class="kstep"><div class="kn">2</div><div><b>먼저 저금할 돈 🐷</b><div class="muted">부자들의 비밀: <b>쓰기 전에 먼저 저금!</b> (추천: 용돈의 20~30%)</div>
+      <div class="row"><input ${ro} id="kpSave" value="${plan.save?plan.save.toLocaleString('ko-KR'):''}" placeholder="예: 10,000" onblur="fmtInput(this);kidPlanPreview()">
+      ${ro?'':[10,20,30,50].map(r=>`<button class="btn sub sm" onclick="kidSaveRate(${r})">${r}%</button>`).join('')}</div></div></div>
+    <div class="kstep"><div class="kn">3</div><div><b>쓸 돈을 어디에 얼마씩 쓸지 나눠요</b><div class="muted">칸을 다 채우지 않아도 괜찮아요. 남는 돈은 ‘자유롭게 쓸 돈’이 돼요.</div></div></div>
+   </div>
+   <table><tr><th>어디에</th><th>계획</th><th class="num">${+m.slice(5)}월에 쓴 돈</th><th>얼마나 썼나</th><th class="num">상태</th></tr>${rows}</table>
+   <div id="kpPreview" style="margin-top:12px"></div>
+   ${ro?'':`<div class="row" style="margin-top:10px"><button class="btn" onclick="kidPlanSave()">✅ 계획 저장</button><span class="muted">매달 처음 열면 지난달 계획을 불러와요.</span></div>`}
+  </div>
+  <div class="card" style="margin-top:14px"><h3>📚 용돈 관리 꿀팁</h3><ul style="line-height:1.9;margin:0">
+   <li>🐷 <b>먼저 저금, 나중에 쓰기</b>: 용돈을 받으면 계획한 저금부터 해요.</li>
+   <li>🤔 <b>사기 전에 3초 생각</b>: “꼭 필요한 걸까, 그냥 갖고 싶은 걸까?”</li>
+   <li>🗓️ <b>일주일에 한 번</b> 엄마·아빠와 내 용돈 화면을 같이 봐요.</li>
+   <li>🎯 <b>목표가 있으면</b> 저금이 훨씬 쉬워져요. 꿈 목표를 만들어 보세요!</li></ul></div>`;
+  kidPlanPreview();
+}
+function kidPlanRead(){ const cats_={}; document.querySelectorAll('.kpin').forEach(i=>{ const v=num(i.value); if(v>0) cats_[i.dataset.c]=v; });
+  return {income:num($('kpInc').value), save:num($('kpSave').value), cats:cats_}; }
+function kidSaveRate(r){ const inc=num($('kpInc').value); if(!inc) return alert('먼저 1번에 받을 용돈을 적어주세요.'); $('kpSave').value=(Math.round(inc*r/100/100)*100).toLocaleString('ko-KR'); kidPlanPreview(); }
+function kidPlanPreview(){ const el=$('kpPreview'); if(!el) return; const pl=kidPlanRead(); const cs=Object.values(pl.cats).reduce((a,b)=>a+b,0); const free=pl.income-pl.save-cs;
+  if(!pl.income){ el.innerHTML=''; return; }
+  el.innerHTML = `<div class="row" style="align-items:center">${donut([['🐷 저금',pl.save,'#059669'],['🛒 계획한 쓸 돈',cs,'#d97706'],['🎈 자유롭게 쓸 돈',Math.max(0,free),'#2563eb']].filter(x=>x[1]>0),{center:'용돈'})}</div>
+   ${free<0?`<div class="tip warn">😟 계획이 받을 용돈보다 ${won(-free)} 많아요. 조금 줄여볼까요?</div>`:`<div class="tip good">😊 용돈 ${won(pl.income)} = 저금 ${won(pl.save)} + 쓸 곳 ${won(cs)} + 자유 ${won(free)}</div>`}`; }
+function kidPlanSave(){ const pl=kidPlanRead(); if(!pl.income) return alert('받을 용돈을 적어주세요.');
+  const free=pl.income-pl.save-Object.values(pl.cats).reduce((a,b)=>a+b,0); if(free<0 && !confirm('계획이 용돈보다 많아요. 그래도 저장할까요?')) return;
+  const p=P(); p.kidPlans=p.kidPlans||{}; p.kidPlans[S.month]=pl; save(); renderKidPlan(); alert('🗓️ 계획을 저장했어요! 계획대로 쓰면 배지를 받을 수 있어요.'); }
+
+/* ---- 🐷 저금통 · 내 재산 ---- */
+function renderKidBank(){
+  const L=[...kidSaves()].sort((a,b)=>b.date.localeCompare(a.date)); const G=kidGoals(); const ro=VIEW.readOnly;
+  const gname = id => { if(!id) return '🐷 자유 저금'; const g=G.find(x=>x.id===id); return g? `${g.emoji||'🎯'} ${esc(g.name)}`:'(지운 목표)'; };
+  const pots = [['','🐷 자유 저금'],...G.filter(g=>!g.done).map(g=>[g.id,`${g.emoji||'🎯'} ${esc(g.name)}`])];
+  // 6개월 재산 변화
+  const months=[...Array(6)].map((_,i)=>addMonths(todayStr().slice(0,7),i-5));
+  const upto = m => { const end=`${m}-31`; const tx=P().tx.filter(t=>t.date<=end), sv=kidSaves().filter(x=>x.date<=end);
+    const bank=sv.reduce((a,x)=>a+(x.type==='in'?x.amount:-x.amount),0); return {bank, wallet:sumBy(tx,'income')-sumBy(tx,'expense')-bank}; };
+  const hist=months.map(upto);
+  $('kbank').innerHTML = `
+  <div class="card kidhero"><div class="wealth">
+    <div><div class="we">💵</div><div class="lbl">지갑</div><div class="big">${won(kidWallet())}</div></div>
+    <div><div class="we">🐷</div><div class="lbl">저금통 전체</div><div class="big sav">${won(kidBank())}</div></div>
+    <div><div class="we">💎</div><div class="lbl">내 재산</div><div class="big inc">${won(kidWallet()+kidBank())}</div></div></div></div>
+  <div class="grid g2" style="margin-top:14px">
+   ${ro?'':`<div class="card"><h3>🐷 저금하기 / 꺼내기</h3>
+    <div class="form">
+     <label>날짜<input type="date" id="kbD" value="${todayStr()}"></label>
+     <label>무엇을<select id="kbT"><option value="in">🐷 저금하기 (지갑 → 저금통)</option><option value="out">💸 꺼내기 (저금통 → 지갑)</option></select></label>
+     <label>어느 저금통<select id="kbG">${pots.map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select></label>
+     <label>금액<input id="kbA" inputmode="numeric" onblur="fmtInput(this)" ${enterGo('kbBtn')}></label>
+     <label style="grid-column:span 2">메모<input id="kbM" placeholder="예: 용돈 받고 먼저 저금" ${enterGo('kbBtn')}></label>
+     <button class="btn" id="kbBtn" onclick="kidBankAdd()">기록</button></div>
+    <p class="muted">💡 저금은 돈을 쓴 게 아니라 <b>지갑에서 저금통으로 옮긴 것</b>이에요. 그래서 내 재산은 그대로예요!</p></div>`}
+   <div class="card"><h3>🫙 저금통별 금액</h3>${pots.map(([id,l])=>`<div class="row between" style="margin:8px 0"><span>${l}</span><b class="sav">${won(kidBank(id))}</b></div>`).join('')}</div>
+  </div>
+  <div class="card" style="margin-top:14px"><h3>📈 내 재산이 이렇게 자랐어요</h3>${barChart(months.map(x=>+x.slice(5)+'월'),[{name:'💵 지갑',color:'#2563eb',data:hist.map(h=>Math.max(0,h.wallet))},{name:'🐷 저금통',color:'#059669',data:hist.map(h=>h.bank)}],{stack:true})}</div>
+  <div class="card" style="margin-top:14px"><h3>🧾 저금통 기록</h3><table><tr><th>날짜</th><th>무엇을</th><th>저금통</th><th>메모</th><th class="num">금액</th><th></th></tr>
+   ${L.map(x=>`<tr><td class="muted">${x.date}</td><td>${x.type==='in'?'<span class="tag sav">🐷 저금</span>':'<span class="tag var">💸 꺼냄</span>'}</td><td>${gname(x.goalId)}</td><td>${esc(x.memo||'')}</td><td class="num ${x.type==='in'?'sav':'exp'}">${x.type==='in'?'+':'-'}${won(x.amount)}</td><td class="num">${ro?'':`<button class="btn sub sm" onclick="kidBankDel('${x.id}')">삭제</button>`}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">아직 저금 기록이 없어요. 첫 저금을 해볼까요? 🐷</td></tr>'}</table></div>`;
+}
+function kidBankAdd(){ const a=num($('kbA').value); if(!a) return alert('금액을 적어주세요.'); const type=$('kbT').value, goalId=$('kbG').value;
+  if(type==='in' && a>kidWallet() && !confirm(`지갑에 ${won(kidWallet())}밖에 없어요. 그래도 저금할까요? (용돈 기록을 빠뜨렸을 수도 있어요)`)) return;
+  if(type==='out' && a>kidBank(goalId)) return alert(`이 저금통에는 ${won(kidBank(goalId))}만 있어요.`);
+  kidSaves().push({id:uid(),date:$('kbD').value||todayStr(),type,amount:a,goalId,memo:$('kbM').value.trim()}); save();
+  const g=kidGoals().find(x=>x.id===goalId); renderKidBank();
+  if(type==='in' && g && kidBank(g.id)>=g.target) alert(`🎉 축하해요! '${g.name}' 목표 금액을 다 모았어요!\n🚩 꿈 목표에서 [목표 달성!]을 눌러보세요.`);
+}
+function kidBankDel(id){ if(!confirm('이 기록을 지울까요?')) return; P().kidSave=kidSaves().filter(x=>x.id!==id); save(); renderKidBank(); }
+
+/* ---- 🚩 꿈 목표 ---- */
+function renderKidGoal(){
+  const G=kidGoals(), ro=VIEW.readOnly;
+  $('kgoal').innerHTML = `
+  ${ro?'':`<div class="card"><h3>🚩 새 꿈 목표 만들기</h3>
+   <div class="form">
+    <label>그림<select id="kgE">${GOAL_EMOJI.map(e=>`<option>${e}</option>`).join('')}</select></label>
+    <label style="grid-column:span 2">갖고 싶은 것 / 하고 싶은 것<input id="kgN" placeholder="예: 자전거, 닌텐도 게임, 가족 선물"></label>
+    <label>필요한 돈<input id="kgT" inputmode="numeric" onblur="fmtInput(this)"></label>
+    <label>언제까지<input id="kgD" type="date"></label>
+    <button class="btn" id="kgBtn" onclick="kidGoalAdd()">만들기</button></div>
+   <p class="muted">💡 날짜를 정하면 <b>매주 얼마씩</b> 모아야 하는지 알려줘요.</p></div>`}
+  <div class="grid g2" style="margin-top:14px">
+  ${G.map(g=>{ const cur=kidBank(g.id), left=Math.max(0,g.target-cur), r=Math.min(1,cur/g.target), w=g.date?weeksLeft(g.date):0;
+    return `<div class="card ${g.done?'goaldone':''}"><div class="row between"><h3 style="margin:0;font-size:18px">${g.emoji||'🎯'} ${esc(g.name)}</h3>${g.done?'<span class="tag sav">🏆 달성!</span>':g.date?`<span class="muted">${g.date}까지</span>`:''}</div>
+     <div class="goalbig">${g.emoji||'🎯'}<span>${Math.round(r*100)}%</span></div>
+     <div class="bar big"><i style="width:${r*100}%;background:var(--sav)"></i></div>
+     <div class="row between" style="margin:6px 0"><b class="sav">${won(cur)}</b><span class="muted">목표 ${won(g.target)}</span></div>
+     ${g.done?`<p>🎉 ${g.doneDate||''}에 목표를 이뤘어요! 정말 멋져요.</p>`: left? `<p>앞으로 <b>${won(left)}</b>${g.date?` → <b>매주 ${won(left/w)}</b>씩 ${w}주 동안 모으면 돼요!`:' 더 모으면 돼요!'}</p>`:'<p>🎉 돈을 다 모았어요!</p>'}
+     ${ro||g.done?'':`<div class="row">${left?`<button class="btn sm" onclick="go('kbank')">🐷 저금하러 가기</button>`:`<button class="btn sm" onclick="kidGoalDone('${g.id}')">🏆 목표 달성! (사러 가기)</button>`}<button class="btn sub sm" onclick="kidGoalDel('${g.id}')">지우기</button></div>`}</div>`; }).join('')||'<div class="card muted">아직 목표가 없어요. 갖고 싶은 것을 목표로 만들어 보세요! 🚲🎮📚</div>'}
+  </div>`;
+}
+function kidGoalAdd(){ const g={id:uid(),emoji:$('kgE').value,name:$('kgN').value.trim(),target:num($('kgT').value),date:$('kgD').value,current:0};
+  if(!g.name||!g.target) return alert('목표 이름과 필요한 돈을 적어주세요.'); kidGoals().push(g); save(); renderKidGoal(); }
+function kidGoalDone(id){ const g=kidGoals().find(x=>x.id===id); const amt=kidBank(id);
+  if(!confirm(`'${g.name}' 목표를 이뤘어요! 🎉\n이 저금통의 ${won(amt)}을 꺼내서 '${g.name}'을(를) 산 것으로 기록할까요?`)) return;
+  const d=todayStr(); kidSaves().push({id:uid(),date:d,type:'out',amount:amt,goalId:id,memo:'목표 달성!'});
+  P().tx.push({id:uid(),date:d,kind:'expense',nature:'variable',cat:'기타',amount:amt,method:'현금',memo:`🏆 ${g.name} (목표 달성)`});
+  g.done=true; g.doneDate=d; save(); renderKidGoal(); alert('🏆 축하해요! 꿈 이루기 배지를 받았어요!'); }
+function kidGoalDel(id){ if(kidBank(id)>0) return alert('이 저금통에 돈이 남아 있어요. 먼저 꺼낸 뒤 지워주세요.'); if(!confirm('이 목표를 지울까요?')) return; P().goals=kidGoals().filter(x=>x.id!==id); save(); renderKidGoal(); }
+
 function renderFamilyCard(){
   const ks=kids(); if(!ks.length) return '';
   const m=S.month;
-  const rows=ks.map(k=>{ const d=SES.kids[k.id]; if(!d) return `<tr><td>${esc(k.name)}</td><td colspan="4" class="muted">열람 연결 대기 (자녀가 한 번 로그인하면 연결)</td></tr>`;
-    const L=d.tx.filter(t=>ym(t.date)===m); const i=sumBy(L,'income'), e=sumBy(L,'expense');
-    return `<tr><td><a href="#" onclick="switchView('${k.id}');return false">${relIcon(k)} <b>${esc(k.name)}</b> <span class="muted">${relLabel(k)}</span></a></td><td class="num inc">${won(i)}</td><td class="num exp">${won(e)}</td><td class="num">${won(i-e)}</td><td class="muted">${L.length}건 기록</td></tr>`; }).join('');
-  return `<div class="card" style="margin-top:14px"><h3>👧👦 자녀 용돈 현황 (${+m.slice(5)}월) <span class="muted">— 이름을 누르면 자세히 볼 수 있어요</span></h3><table><tr><th>자녀</th><th class="num">받은 돈</th><th class="num">쓴 돈</th><th class="num">남은 돈</th><th></th></tr>${rows}</table></div>`;
+  const rows=ks.map(k=>{ const d=SES.kids[k.id]; if(!d) return `<tr><td>${esc(k.name)}</td><td colspan="5" class="muted">열람 연결 대기 (자녀가 한 번 로그인하면 연결)</td></tr>`;
+    const L=d.tx.filter(t=>ym(t.date)===m); const i=sumBy(L,'income'), e=sumBy(L,'expense'); const bank=(d.kidSave||[]).reduce((a,x)=>a+(x.type==='in'?x.amount:-x.amount),0);
+    return `<tr><td><a href="#" onclick="switchView('${k.id}');return false">${relIcon(k)} <b>${esc(k.name)}</b> <span class="muted">${relLabel(k)}</span></a></td><td class="num inc">${won(i)}</td><td class="num exp">${won(e)}</td><td class="num">${won(i-e)}</td><td class="num sav">${won(bank)}</td><td class="muted">${L.length}건 · ${d.kidPlans?.[m]?'🗓️ 계획 있음':'계획 없음'}</td></tr>`; }).join('');
+  return `<div class="card" style="margin-top:14px"><h3>👧👦 자녀 용돈 현황 (${+m.slice(5)}월) <span class="muted">— 이름을 누르면 자세히 볼 수 있어요</span></h3><table><tr><th>자녀</th><th class="num">받은 돈</th><th class="num">쓴 돈</th><th class="num">남은 돈</th><th class="num">🐷 저금통</th><th></th></tr>${rows}</table></div>`;
 }
 
 /* =========================================================
@@ -1392,12 +1573,18 @@ function loadSample(){
 function renderHelp(){
   $('help').innerHTML = `<div class="card">
   <h2 style="margin-top:0">❓ ${isKid()?'용돈기입장 사용법':'사용법 한눈에 보기'}</h2>
-  ${isKid()?`<ol>
-   <li><b>용돈을 받으면</b> ✏️ 용돈기입장 → [수입] → 무엇으로 받았는지 고르고 금액 쓰고 [기록하기]</li>
-   <li><b>돈을 쓰면</b> [지출] → 무엇을 샀는지 고르고 금액 쓰기 (메모에 산 물건을 적으면 더 좋아요)</li>
-   <li>📊 <b>내 용돈</b>에서 이번 달 받은 돈·쓴 돈·남은 돈을 확인해요.</li>
-   <li>다 쓰면 오른쪽 위 <b>[로그아웃]</b>! 내 기록은 나와 엄마·아빠만 볼 수 있어요.</li></ol>
-   <div class="tip">👨‍👩‍👧 <b>부모님 가이드</b>: ① 용돈은 정해진 날 정해진 금액으로 ② 일주일에 한 번 아이와 같이 [내 용돈] 화면을 보며 칭찬 위주로 대화 ③ 중학생은 한 달 단위, 초등학생은 일주일 단위로 용돈을 주면 계획하는 힘이 길러집니다 ④ 남은 돈을 모으는 습관이 생기면 부모가 소액 ‘이자’를 더해 주세요.</div>`
+  ${isKid()?`<h2 style="margin-top:0">💰 돈 관리 4단계</h2><ol>
+   <li><b>🗓️ 계획하기</b>: 매달 처음에 [용돈 계획]에서 받을 용돈, 먼저 저금할 돈, 쓸 곳을 정해요.</li>
+   <li><b>✏️ 기록하기</b>: 용돈을 받으면 [수입], 돈을 쓰면 [지출]을 눌러 바로 적어요.</li>
+   <li><b>🐷 저금하기</b>: 용돈을 받으면 계획한 만큼 먼저 [저금통]으로 옮겨요. 꿈 목표 저금통을 골라도 돼요.</li>
+   <li><b>📊 확인하기</b>: [내 용돈]에서 지갑, 저금통, 내 재산과 배지를 확인해요.</li></ol>
+   <h2>알아두면 좋은 말</h2><ul>
+    <li><b>💵 지갑</b> = 지금 쓸 수 있는 돈 (받은 돈 − 쓴 돈 − 저금한 돈)</li>
+    <li><b>🐷 저금통</b> = 미래를 위해 모아 둔 돈. 저금은 돈을 쓴 게 아니라 <b>옮겨 둔 것</b>이에요.</li>
+    <li><b>💎 내 재산</b> = 지갑 + 저금통. 이 숫자가 커지는 게 부자가 되는 길이에요!</li>
+    <li><b>🗓️ 계획(예산)</b> = 돈을 쓰기 전에 미리 나눠 두는 것. 계획을 지키면 🏅 배지를 받아요.</li></ul>
+   <p>다 쓰면 오른쪽 위 <b>[로그아웃]</b>! 내 기록은 나와 엄마·아빠만 볼 수 있어요.</p>
+   <div class="tip">👨‍👩‍👧 <b>부모님 가이드</b>: ① 용돈은 정해진 날 정해진 금액으로 ② 일주일에 한 번 아이와 같이 [내 용돈] 화면을 보며 칭찬 위주로 대화 ③ 중학생은 한 달 단위, 초등학생은 일주일 단위로 용돈을 주면 계획하는 힘이 길러집니다 ④ 저금통 금액에 매달 소액 ‘이자’(예: 2~5%)를 더해 주면 복리를 몸으로 배웁니다 — 아이 계정의 [수입 → 기타 받은 돈]으로 기록하고 저금통에 넣게 하세요 ⑤ 부모 대시보드의 ‘자녀 용돈 현황’에서 저금통과 계획 여부를 확인할 수 있습니다.</div>`
   :`<h2>1단계 · 처음 30분 세팅</h2><ol>
     <li><b>⚙️ 설정·백업 → [자동저장 파일 연결]</b> : 내 컴퓨터(가급적 클라우드 동기화 폴더)에 데이터 파일을 하나 만듭니다.</li>
     <li><b>🏦 자산</b> : 통장·적금·투자·연금·보증금 잔액을 등록합니다.</li>
@@ -1429,7 +1616,7 @@ function render(){
   $('viewNote').style.display = VIEW.readOnly?'block':'none';
   $('viewNote').innerHTML = VIEW.readOnly? `👀 <b>${esc(VIEW.acc.name)}</b>의 용돈기입장을 보고 있습니다 (읽기 전용). <a href="#" onclick="switchView(SES.acc.id);return false">내 가계부로 돌아가기</a>`:'';
   $('txFormCard').style.display = VIEW.readOnly?'none':'block';
-  const R={dash:isKid()?renderKidDash:renderDash,tx:renderTxList,fixed:renderFixed,budget:renderBudget,debt:renderDebt,asset:renderAsset,goal:renderGoal,analysis:renderAnalysis,roadmap:renderRoadmap,stash:renderStash,settings:renderSettings,help:renderHelp}[S.tab];
+  const R={dash:isKid()?renderKidDash:renderDash,tx:renderTxList,fixed:renderFixed,budget:renderBudget,debt:renderDebt,asset:renderAsset,goal:renderGoal,analysis:renderAnalysis,roadmap:renderRoadmap,stash:renderStash,kplan:renderKidPlan,kbank:renderKidBank,kgoal:renderKidGoal,settings:renderSettings,help:renderHelp}[S.tab];
   R&&R();
   if(S.tab==='dash' && !VIEW.readOnly){ $('dash').insertAdjacentHTML('afterbegin','<div class="card" id="calBox" style="margin-bottom:14px"></div>'); renderCalendar(); }
 }
