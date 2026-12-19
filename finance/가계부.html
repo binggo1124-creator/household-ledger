@@ -245,6 +245,12 @@ function genCode(){ const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; const r=rand(16)
 const normCode = c => String(c).toUpperCase().replace(/[^A-Z0-9]/g,'');
 
 // ---- 계정 ----
+const REL = {dad:['아빠','parent','👨'], mom:['엄마','parent','👩'], son:['아들','kid','👦'], daughter:['딸','kid','👧']};
+function relOf(a){ if(a.relation) return a.relation; if(a.role==='kid') return 'son';
+  const ps=DB.accounts.filter(x=>x.role==='parent'); const taken=ps.some(x=>x.relation==='dad'); return (!taken && ps[0]===a)?'dad':'mom'; }
+const relLabel = a => REL[relOf(a)][0], relIcon = a => REL[relOf(a)][2];
+const isDad = a => relOf(a)==='dad';
+function relTaken(rel, exceptId){ return (rel==='dad'||rel==='mom') && DB.accounts.some(x=>x.id!==exceptId && relOf(x)===rel); }
 const parents = () => DB.accounts.filter(a=>a.role==='parent');
 const kids = () => DB.accounts.filter(a=>a.role==='kid');
 const findUser = u => DB.accounts.find(a=>a.username.toLowerCase()===String(u).trim().toLowerCase());
@@ -255,9 +261,9 @@ function checkNewAccount(name, username, pw, role){
   return checkPw(pw, role);
 }
 function checkPw(pw, role){ const min = role==='kid'?4:6; return (!pw||pw.length<min)? `비밀번호는 ${min}자 이상이어야 합니다.` : ''; }
-async function makeAccount({name, username, role, pw, mustChange, data}){
+async function makeAccount({name, username, role, relation, pw, mustChange, data}){
   const dek = await newDEK();
-  const acc = {id:uid(), name, username, role, mustChange:!!mustChange, createdAt:todayStr(), wrapPw:await wrapPw(dek,pw), data:await encData(dek, data||newProfile())};
+  const acc = {id:uid(), name, username, role, relation, mustChange:!!mustChange, createdAt:todayStr(), wrapPw:await wrapPw(dek,pw), data:await encData(dek, data||newProfile())};
   let priv=null;
   if(role==='parent'){ const kp=await makeKeyPair(dek); acc.pub=kp.pub; acc.privEnc=kp.privEnc; priv=kp.priv; }
   else { acc.parentWraps={}; for(const p of parents()) if(p.pub) acc.parentWraps[p.id]=await rsaWrap(p.pub,dek); }
@@ -355,7 +361,8 @@ function showSetup(){
   authCard(`<h2>👋 처음 오셨네요! 가족 가계부 만들기</h2>
    <p class="muted">먼저 <b>관리자(아빠 또는 엄마)</b> 계정을 만듭니다. 나머지 가족 계정은 로그인 후 [⚙️ 계정·가족] 메뉴에서 만듭니다.</p>
    <label>가족 이름<input id="suF" placeholder="예: 행복한 우리집"></label>
-   <label>내 이름<input id="suN" placeholder="예: 아빠"></label>
+   <label>나는<select id="suR"><option value="dad">아빠</option><option value="mom">엄마</option></select></label>
+   <label>내 이름<input id="suN" placeholder="예: 홍길동"></label>
    <label>아이디 (영문·숫자)<input id="suU" placeholder="예: dad"></label>
    <label>비밀번호 (6자 이상)<input id="suP" type="password"></label>
    <label>비밀번호 확인<input id="suP2" type="password" ${enterGo('suBtn')}></label>
@@ -370,7 +377,7 @@ async function doSetup(){
   let data=newProfile();
   if($('suOld')?.checked){ const old=JSON.parse(localStorage.getItem(OLD_KEY)); data={...newProfile(), ...old.profiles[0]}; delete data.id; delete data.name; delete data.mode; data.stash=[]; }
   DB.family=f||'우리 가족';
-  const {acc,dek,priv} = await makeAccount({name:n,username:u,role:'parent',pw:p,data});
+  const {acc,dek,priv} = await makeAccount({name:n,username:u,role:'parent',relation:$('suR').value,pw:p,data});
   DB.accounts.push(acc);
   const code = genCode(); acc.wrapRec = await wrapPw(dek, normCode(code));
   if($('suOld')?.checked) localStorage.removeItem(OLD_KEY); // 암호화 안 된 옛 데이터 삭제
@@ -614,7 +621,7 @@ function renderDash(){
   const recent = [...s.L].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,8);
 
   $('dash').innerHTML = `
-  <div class="row between"><h2 style="margin:0 0 12px">${Y}년 ${M}월 ${isKid()?'용돈 현황':'재무 현황'} — ${esc(p.name)}</h2>
+  <div class="row between"><h2 style="margin:0 0 12px">${Y}년 ${M}월 ${isKid()?'용돈 현황':'재무 현황'} — ${relIcon(VIEW.acc)} ${esc(VIEW.acc.name)}</h2>
    <button class="btn" onclick="go('tx')">+ 기록하기</button></div>
   <div class="grid g4">${kpis}</div>
   <div class="grid g2" style="margin-top:14px">
@@ -656,7 +663,7 @@ function renderKidDash(){
   if(top) tips.push(['tip',`가장 많이 쓴 곳: <b>${esc(top[0])}</b> ${won(top[1])}`]);
   if(prev.exp && s.exp<prev.exp) tips.push(['good',`지난달보다 ${won(prev.exp-s.exp)} 덜 썼어요. 잘하고 있어요!`]);
   $('dash').innerHTML = `
-  <div class="row between"><h2 style="margin:0 0 12px">${Y}년 ${M}월 용돈 — ${esc(VIEW.acc.name)}</h2>${VIEW.readOnly?'':'<button class="btn" onclick="go(\'tx\')">+ 적기</button>'}</div>
+  <div class="row between"><h2 style="margin:0 0 12px">${Y}년 ${M}월 용돈 — ${relIcon(VIEW.acc)} ${esc(VIEW.acc.name)}</h2>${VIEW.readOnly?'':'<button class="btn" onclick="go(\'tx\')">+ 적기</button>'}</div>
   <div class="grid g4">
     <div class="card kpi"><div class="lbl">이번 달 받은 돈</div><div class="val inc">${won(s.inc)}</div></div>
     <div class="card kpi"><div class="lbl">이번 달 쓴 돈</div><div class="val exp">${won(s.exp)}</div></div>
@@ -675,7 +682,7 @@ function renderFamilyCard(){
   const m=S.month;
   const rows=ks.map(k=>{ const d=SES.kids[k.id]; if(!d) return `<tr><td>${esc(k.name)}</td><td colspan="4" class="muted">열람 연결 대기 (자녀가 한 번 로그인하면 연결)</td></tr>`;
     const L=d.tx.filter(t=>ym(t.date)===m); const i=sumBy(L,'income'), e=sumBy(L,'expense');
-    return `<tr><td><a href="#" onclick="switchView('${k.id}');return false"><b>${esc(k.name)}</b></a></td><td class="num inc">${won(i)}</td><td class="num exp">${won(e)}</td><td class="num">${won(i-e)}</td><td class="muted">${L.length}건 기록</td></tr>`; }).join('');
+    return `<tr><td><a href="#" onclick="switchView('${k.id}');return false">${relIcon(k)} <b>${esc(k.name)}</b> <span class="muted">${relLabel(k)}</span></a></td><td class="num inc">${won(i)}</td><td class="num exp">${won(e)}</td><td class="num">${won(i-e)}</td><td class="muted">${L.length}건 기록</td></tr>`; }).join('');
   return `<div class="card" style="margin-top:14px"><h3>👧👦 자녀 용돈 현황 (${+m.slice(5)}월) <span class="muted">— 이름을 누르면 자세히 볼 수 있어요</span></h3><table><tr><th>자녀</th><th class="num">받은 돈</th><th class="num">쓴 돈</th><th class="num">남은 돈</th><th></th></tr>${rows}</table></div>`;
 }
 
@@ -1077,12 +1084,13 @@ function calcCompound(){ const m=num($('cMon').value), y=+$('cYrs').value, r=+$(
    화면: 🤫 내 비상금 (대시보드·분석·CSV 어디에도 포함되지 않음)
    ========================================================= */
 function renderStash(){
+  if(!isDad(SES.acc)) return;
   const L=[...(SES.data.stash||[])].sort((a,b)=>b.date.localeCompare(a.date));
   const bal=L.reduce((a,x)=>a+(x.type==='in'?x.amount:-x.amount),0);
   const m=S.month, ML=L.filter(x=>ym(x.date)===m);
   const mi=ML.filter(x=>x.type==='in').reduce((a,x)=>a+x.amount,0), mo=ML.filter(x=>x.type==='out').reduce((a,x)=>a+x.amount,0);
   $('stash').innerHTML = `
-  <div class="tip">🤫 <b>나만 보는 비상금 장부</b> — 이 내용은 대시보드·분석·예산·순자산·엑셀 내보내기 어디에도 들어가지 않습니다. 내 비밀번호로만 열리고, 배우자·자녀는 볼 수 없습니다.</div>
+  <div class="tip">🤫 <b>아빠만 보는 비상금 장부</b> — 이 내용은 대시보드·분석·예산·순자산·엑셀 내보내기 어디에도 들어가지 않습니다. 아빠 계정에서만 나타나고 아빠 비밀번호로만 열립니다. 엄마·자녀 화면에는 이 메뉴 자체가 없습니다.</div>
   <div class="grid g4" style="margin-top:14px">
     <div class="card kpi"><div class="lbl">현재 비상금 잔액</div><div class="val sav">${won(bal)}</div></div>
     <div class="card kpi"><div class="lbl">${+m.slice(5)}월 들어온 돈</div><div class="val inc">${won(mi)}</div></div>
@@ -1111,7 +1119,7 @@ function delStash(id){ if(!confirm('삭제할까요?')) return; SES.data.stash=S
 function renderSettings(){
   const me=SES.acc, p=P(), isParent=me.role==='parent'; const lb=DB.lastBackup? new Date(DB.lastBackup).toLocaleString('ko-KR'):'아직 없음';
   const myCard = `<div class="card"><h3>🔑 내 계정</h3>
-    <p>${esc(me.name)} <span class="muted">(아이디: ${esc(me.username)} · ${isParent?'부모':'자녀'})</span></p>
+    <p>${relIcon(me)} ${esc(me.name)} <span class="muted">(아이디: ${esc(me.username)} · ${relLabel(me)})</span></p>
     <div class="form"><label>현재 비밀번호<input type="password" id="cpO"></label><label>새 비밀번호<input type="password" id="cpN"></label><label>새 비밀번호 확인<input type="password" id="cpN2"></label>
     <button class="btn" onclick="busy(this,changePw)">비밀번호 변경</button></div>
     ${isParent?`<div class="row" style="margin-top:10px"><button class="btn sub sm" onclick="busy(this,newRecovery)">복구 코드 새로 받기</button><span class="muted">복구 코드를 잃어버렸다면 새로 받아 적어두세요.</span></div>`:''}</div>`;
@@ -1123,17 +1131,18 @@ function renderSettings(){
     const btns = a.id===me.id? '<span class="muted">나</span>' : a.role==='kid'
       ? `<button class="btn sub sm" onclick="busy(this,()=>resetKidPw('${a.id}'))">비밀번호 초기화</button> <button class="btn sub sm" onclick="delAccount('${a.id}')">삭제</button>`
       : (a.mustChange?`<button class="btn sub sm" onclick="delAccount('${a.id}')">삭제</button>`:'<span class="muted">서로 볼 수 없음 🔒</span>');
-    return `<tr><td><b>${esc(a.name)}</b></td><td class="muted">${esc(a.username)}</td><td>${a.role==='parent'?'부모':'자녀'}</td><td>${st}</td><td class="num">${btns}</td></tr>`; }).join('');
+    const relSel = `<select onchange="setRelation('${a.id}',this.value)">${Object.entries(REL).filter(([,v])=>v[1]===a.role).map(([k,v])=>`<option value="${k}" ${relOf(a)===k?'selected':''}>${v[2]} ${v[0]}</option>`).join('')}</select>`;
+    return `<tr><td><b>${esc(a.name)}</b></td><td class="muted">${esc(a.username)}</td><td>${relSel}</td><td>${st}</td><td class="num">${btns}</td></tr>`; }).join('');
   $('settings').innerHTML = `
   <div class="grid g2">
   <div class="card" style="grid-column:1/-1"><h3>👨‍👩‍👧‍👦 가족 계정 <span class="muted">— ${esc(DB.family)}</span></h3>
-    <table><tr><th>이름</th><th>아이디</th><th>역할</th><th>상태</th><th></th></tr>${famRows}</table>
+    <table><tr><th>이름</th><th>아이디</th><th>가족 관계</th><th>상태</th><th></th></tr>${famRows}</table>
     <h3 style="margin-top:16px">+ 가족 계정 만들기</h3>
     <div class="form">
       <label>이름<input id="naN" placeholder="예: 엄마, 민준, 서연"></label>
       <label>아이디 (영문·숫자)<input id="naU" placeholder="예: mom, minjun"></label>
       <label>임시 비밀번호<input id="naP" placeholder="첫 로그인 때 본인이 바꿉니다"></label>
-      <label>역할<select id="naR"><option value="parent">배우자 (부모)</option><option value="kid" selected>자녀 (용돈기입장)</option></select></label>
+      <label>가족 관계<select id="naR"><option value="mom">엄마</option><option value="dad">아빠</option><option value="son" selected>아들 (용돈기입장)</option><option value="daughter">딸 (용돈기입장)</option></select></label>
       <button class="btn" id="naBtn" onclick="busy(this,addAccount)">만들기</button>
     </div>
     <div class="tip" style="margin-top:10px">🔒 <b>보안 원칙</b> — 부부의 가계부는 각자 비밀번호로 암호화되어 <b>서로 열 수 없습니다.</b> 자녀의 용돈기입장은 <b>자녀 본인과 부모 모두</b> 볼 수 있습니다 (위 [사용자 보기]에서 선택).
@@ -1153,13 +1162,17 @@ function renderSettings(){
   </div>`;
 }
 async function addAccount(){
-  const n=$('naN').value.trim(), u=$('naU').value.trim(), p=$('naP').value, r=$('naR').value;
+  const n=$('naN').value.trim(), u=$('naU').value.trim(), p=$('naP').value, rel=$('naR').value, r=REL[rel][1];
+  if(relTaken(rel)) return alert(`이미 '${REL[rel][0]}' 계정이 있습니다. 아빠·엄마 계정은 하나씩만 만들 수 있습니다.`);
   const err=checkNewAccount(n,u,p,r); if(err) return alert(err);
-  const {acc}=await makeAccount({name:n,username:u,role:r,pw:p,mustChange:true});
+  const {acc}=await makeAccount({name:n,username:u,role:r,relation:rel,pw:p,mustChange:true});
   DB.accounts.push(acc); if(r==='kid') SES.kids[acc.id]=newProfile();
   persist(); boot(); go('settings');
   alert(`${n} 계정을 만들었습니다.\n아이디: ${u}\n임시 비밀번호: ${p}\n\n첫 로그인 때 본인만의 비밀번호로 바꾸게 됩니다.`);
 }
+function setRelation(id, rel){ const a=DB.accounts.find(x=>x.id===id);
+  if(relTaken(rel,id)){ alert(`이미 '${REL[rel][0]}' 계정이 있습니다.`); return renderSettings(); }
+  DB.accounts.forEach(x=>{ if(!x.relation) x.relation=relOf(x); }); a.relation=rel; persist(); boot(); go('settings'); }
 async function resetKidPw(id){
   const k=DB.accounts.find(a=>a.id===id); const kd=await kidDEK(k); if(!kd) return alert('이 자녀 계정의 열쇠가 아직 연결되지 않았습니다.');
   const p=prompt(`${k.name}의 임시 비밀번호 (4자 이상)`); if(!p) return; if(p.length<4) return alert('4자 이상으로 해주세요.');
@@ -1261,7 +1274,7 @@ function renderHelp(){
    부팅 · 내비게이션
    ========================================================= */
 function go(tab){ S.tab=tab; render(); window.scrollTo(0,0); }
-function tabsNow(){ if(VIEW.readOnly) return TABS_VIEWKID; return isKid()?TABS_KID:TABS_ADULT; }
+function tabsNow(){ if(VIEW.readOnly) return TABS_VIEWKID; if(isKid()) return TABS_KID; return isDad(SES.acc)? TABS_ADULT : TABS_ADULT.filter(t=>t[0]!=='stash'); }
 function render(){
   const tabs = tabsNow(); if(!tabs.some(t=>t[0]===S.tab)) S.tab='dash';
   $('nav').innerHTML = tabs.map(([k,l])=>`<button class="${S.tab===k?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
@@ -1274,8 +1287,8 @@ function render(){
 }
 function boot(){
   $('famTitle').textContent = '💰 '+(DB.family||'우리 가족')+' 재무 로드맵';
-  $('who').textContent = `👤 ${SES.acc.name}`;
-  const opts = SES.acc.role==='parent'? [[SES.acc.id,'내 가계부'],...kids().map(k=>[k.id,`${k.name}의 용돈기입장`])] : [];
+  $('who').textContent = `${relIcon(SES.acc)} ${SES.acc.name} (${relLabel(SES.acc)})`;
+  const opts = SES.acc.role==='parent'? [[SES.acc.id,'내 가계부'],...kids().map(k=>[k.id,`${relIcon(k)} ${k.name}(${relLabel(k)})의 용돈기입장`])] : [];
   $('viewWrap').style.display = opts.length>1?'flex':'none';
   $('viewSel').innerHTML = opts.map(([id,l])=>`<option value="${id}" ${id===VIEW.acc.id?'selected':''}>${esc(l)}</option>`).join('');
   $('monthSel').value=S.month;
