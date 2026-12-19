@@ -466,17 +466,24 @@ async function doFirstChange(){
     const data=await decData(dek,acc.data); dek=await newDEK(); acc.data=await encData(dek,data); acc.parentWraps={};
   }
   acc.wrapPw=await wrapPw(dek,p); acc.mustChange=false; pending=null;
-  if(acc.role==='parent'){ const code=genCode(); acc.wrapRec=await wrapPw(dek,normCode(code)); persist(); showRecoveryCode(code,()=>startSession(acc,dek,priv)); }
+  if(acc.role==='parent'){ const code=genCode(); acc.wrapRec=await wrapPw(dek,normCode(code)); persist(); showRecoveryCode(code,()=>startSession(acc,dek,priv),acc); }
   else { persist(); await startSession(acc,dek); }
 }
-function showRecoveryCode(code, next){
+function showRecoveryCode(code, next, acc){
   authCard(`<h2>🧾 복구 코드를 꼭 적어두세요</h2>
    <p>비밀번호를 잊어버렸을 때 <b>이 코드만이 내 가계부를 되살릴 수 있습니다.</b> 가족도, 개발자도 대신 열어줄 수 없습니다.</p>
    <div style="font-size:22px;font-weight:700;letter-spacing:2px;text-align:center;padding:14px;background:#f3f4f6;border-radius:10px;font-family:monospace">${code}</div>
-   <p class="muted">종이에 적어 안전한 곳에 보관하세요. (배우자에게 보여주지 마세요)</p>
+   <div class="row"><button class="btn sub" id="rcCopy">📋 복사하기</button><button class="btn sub" id="rcPrint">🖨️ 인쇄하기</button></div>
+   <p class="muted">복사해서 <b>카카오톡 ‘나와의 채팅’이나 내 메일</b>로 보내 두거나, 인쇄해서 안전한 곳에 보관하세요. (배우자에게 보여주지 마세요)</p>
    <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="rcOk"> 적어두었습니다</label>
    <button class="btn" id="rcBtn">계속</button>`);
   window._rcNext=next;
+  const who = acc || {};
+  const txt = `[${DB.family||'우리 가족'} 가계부] 복구 코드\n아이디: ${who.username||''}\n복구 코드: ${code}\n(비밀번호를 잊었을 때 로그인 화면 → '비밀번호를 잊었어요'에서 사용)`;
+  $('rcCopy').onclick=async()=>{ try{ await navigator.clipboard.writeText(txt); $('rcCopy').textContent='✅ 복사됨'; }catch(e){ prompt('아래 내용을 복사하세요 (Ctrl+C)', txt.replace(/\n/g,' / ')); } };
+  $('rcPrint').onclick=()=>{ const w=window.open('','_blank','width=520,height=420'); if(!w) return alert('팝업이 막혀 있습니다. 팝업을 허용한 뒤 다시 눌러주세요.');
+    w.document.write(`<html><head><meta charset="utf-8"><title>복구 코드</title></head><body style="font-family:sans-serif;padding:30px"><h2>🔐 ${esc(DB.family||'우리 가족')} 가계부 복구 코드</h2><p>아이디: <b>${esc(who.username||'')}</b></p><p style="font-size:26px;font-weight:700;letter-spacing:3px;font-family:monospace;border:2px dashed #333;padding:14px;text-align:center">${code}</p><p>비밀번호를 잊었을 때 로그인 화면 → ‘비밀번호를 잊었어요’에서 사용합니다.<br>발급일: ${todayStr()} · 새 코드를 받으면 이 코드는 쓸 수 없습니다.</p></body></html>`);
+    w.document.close(); w.focus(); w.print(); };
   $('rcBtn').onclick=()=>{ if(!$('rcOk').checked) return alert('복구 코드를 적어두셨나요? 체크해 주세요.'); next(); };
 }
 function showRecover(){
@@ -497,7 +504,7 @@ async function doRecover(){
   let dek; try{ dek=await unwrapPw(acc.wrapRec,normCode($('rvC').value)); }catch(e){ return authMsg('복구 코드가 맞지 않습니다.'); }
   acc.wrapPw=await wrapPw(dek,p); acc.mustChange=false;
   const code=genCode(); acc.wrapRec=await wrapPw(dek,normCode(code)); persist();
-  showRecoveryCode(code, ()=>startSession(acc,dek));
+  showRecoveryCode(code, ()=>startSession(acc,dek), acc);
 }
 async function startSession(acc, dek, priv){
   if(acc.role==='parent' && !priv) priv=await loadPriv(dek,acc.privEnc);
