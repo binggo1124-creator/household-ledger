@@ -71,6 +71,26 @@ svg text{font-family:inherit}
 .authbox{width:100%;max-width:440px;display:flex;flex-direction:column;gap:10px}
 .authbox h2{margin:0}
 #viewNote{display:none;background:#eff6ff;border-bottom:1px solid #bfdbfe;padding:8px 20px;font-size:14px}
+/* 캘린더 */
+.calwrap{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(260px,1fr);gap:14px}
+@media(max-width:900px){.calwrap{grid-template-columns:1fr}}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid var(--line);border-left:1px solid var(--line)}
+.cal .dow{text-align:center;font-size:12px;font-weight:600;padding:6px;background:#fafafa;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.cal .cell{min-height:88px;padding:3px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);cursor:pointer;overflow:hidden}
+.cal .cell:hover{background:#f9fafb}.cal .cell.other{background:#fafafa}.cal .cell.other .dn{color:#c0c4cc}
+.cal .cell.sel{box-shadow:inset 0 0 0 2px var(--inc)}
+.cal .dn{display:inline-block;min-width:22px;height:22px;line-height:22px;text-align:center;font-size:12px;font-weight:600;border-radius:50%}
+.cal .cell.today .dn{background:#111827;color:#fff}
+.sun{color:#dc2626}.sat{color:#2563eb}
+.cal .hol{font-size:10px;color:#dc2626;margin-left:2px}
+.chip{display:block;margin-top:2px;padding:1px 5px;border-radius:4px;color:#fff;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.more{font-size:11px;color:var(--sub)}
+.calside h4{margin:0 0 8px;font-size:14px}
+.evrow{background:#f9fafb;border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:13px}
+.calform{display:flex;flex-direction:column;gap:6px}
+.chipdot{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:-1px}
+.calleg .lg{cursor:pointer;padding:2px 8px;border-radius:99px;background:#f3f4f6;color:var(--text)}
+.calleg .lg.off{opacity:.35;text-decoration:line-through}
 @media print{header,nav,.noprint{display:none!important}section{display:block!important}}
 </style>
 </head>
@@ -376,16 +396,17 @@ function showAdmin(){
   const a=$('auth'); a.style.display='flex';
   const rows = DB.accounts.map(x=>`<tr><td>${relIcon(x)} <b>${esc(x.name)}</b></td><td class="muted">${esc(x.username)}</td>
     <td><select onchange="adminSetRelation('${x.id}',this.value)">${Object.entries(REL).map(([k,v])=>`<option value="${k}" ${relOf(x)===k?'selected':''} ${v[1]!==x.role?'disabled':''}>${v[2]} ${v[0]}</option>`).join('')}</select></td>
+    <td><input type="color" value="${accColor(x)}" onchange="adminSetColor('${x.id}',this.value)" title="캘린더 색상" style="width:44px;height:32px;padding:2px"></td>
     <td>${x.mustChange?'<span class="tag var">첫 로그인 대기</span>':'<span class="tag sav">사용 중</span>'}</td>
     <td class="num"><button class="btn red sm" onclick="adminDelete('${x.id}')">아이디 삭제</button></td></tr>`).join('');
   let old=null; try{ old=JSON.parse(localStorage.getItem(OLD_KEY)); }catch(e){}
   const hasOld = old && old.profiles && old.profiles.some(p=>p.tx&&p.tx.length);
   a.innerHTML = `<div class="card authbox" style="max-width:920px">
    <div class="row between"><h2>🛠️ 관리자 모드</h2><button class="btn sub sm" onclick="adminLogout()">로그아웃</button></div>
-   <div class="tip">🔒 관리자는 <b>아이디·비밀번호 생성, 아이디 삭제, 가족 관계 지정</b>만 할 수 있습니다. 관리자에게는 어떤 가계부의 열쇠도 없어서 <b>누구의 가계부도 볼 수 없습니다.</b></div>
+   <div class="tip">🔒 관리자는 <b>아이디·비밀번호 생성, 아이디 삭제, 가족 관계·캘린더 색 지정</b>만 할 수 있습니다. 관리자에게는 어떤 가계부의 열쇠도 없어서 <b>누구의 가계부도 볼 수 없습니다.</b></div>
    <label>가족 이름<div class="row"><input id="adF" value="${esc(DB.family||'')}" placeholder="예: 행복한 우리집" style="flex:1"><button class="btn sub sm" onclick="adminSetFamily()">저장</button></div></label>
    <h3 style="margin:8px 0 0">👨‍👩‍👧‍👦 가족 아이디 (${DB.accounts.length}개)</h3>
-   <table><tr><th>이름</th><th>아이디</th><th>가족 관계</th><th>상태</th><th></th></tr>${rows||'<tr><td colspan="5" class="muted">아직 아이디가 없습니다. 아래에서 아빠·엄마·아들·딸 아이디를 만드세요.</td></tr>'}</table>
+   <table><tr><th>이름</th><th>아이디</th><th>가족 관계</th><th>캘린더 색</th><th>상태</th><th></th></tr>${rows||'<tr><td colspan="6" class="muted">아직 아이디가 없습니다. 아래에서 아빠·엄마·아들·딸 아이디를 만드세요.</td></tr>'}</table>
    <h3 style="margin:8px 0 0">+ 아이디 만들기</h3>
    <div class="form">
      <label>이름<input id="naN" placeholder="예: 홍길동, 민준"></label>
@@ -420,7 +441,8 @@ async function adminAdd(){
 }
 function adminDelete(id){ const a=DB.accounts.find(x=>x.id===id);
   if(prompt(`'${a.name}'(${a.username}) 아이디와 모든 기록이 영구 삭제됩니다. 되돌릴 수 없습니다.\n확인하려면 아이디(${a.username})를 입력하세요.`)!==a.username) return;
-  DB.accounts=DB.accounts.filter(x=>x.id!==id); kids().forEach(k=>{ if(k.parentWraps) delete k.parentWraps[id]; }); persist(); showAdmin(); }
+  DB.accounts=DB.accounts.filter(x=>x.id!==id); kids().forEach(k=>{ if(k.parentWraps) delete k.parentWraps[id]; }); DB.calendar=(DB.calendar||[]).filter(e=>e.owner!==id); persist(); showAdmin(); }
+function adminSetColor(id,c){ DB.accounts.find(x=>x.id===id).color=c; persist(); }
 function adminSetRelation(id, rel){ const a=DB.accounts.find(x=>x.id===id);
   if(REL[rel][1]!==a.role){ alert('부모(아빠·엄마)와 자녀(아들·딸) 사이는 바꿀 수 없습니다. 아이디를 삭제하고 새로 만드세요.'); return showAdmin(); }
   if(relTaken(rel,id)){ alert(`이미 '${REL[rel][0]}' 아이디가 있습니다.`); return showAdmin(); }
@@ -519,7 +541,7 @@ async function startSession(acc, dek, priv){
   if(!data.tx.length && acc.role==='parent' && DB.accounts.length===1) go('help');
 }
 async function logout(silent){
-  await saveChain; SES=null; VIEW=null; pending=null; hideBanner();
+  await saveChain; SES=null; VIEW=null; pending=null; S.calEdit=null; S.calHide=[]; hideBanner();
   ['dash','fixed','budget','debt','asset','goal','analysis','roadmap','stash','settings','help'].forEach(id=>{ const e=$(id); if(e) e.innerHTML=''; });
   $('txTable').innerHTML='';
   showLogin();
@@ -708,6 +730,93 @@ function txRow(t){
   const cls = t.kind==='income'?'inc':t.kind==='saving'?'sav':'exp';
   return `<tr><td class="muted">${t.date.slice(5)}</td><td>${tag} ${esc(t.cat)}</td><td class="muted">${esc(t.memo||'')}</td><td class="num ${cls}">${t.kind==='income'?'+':'-'}${won(t.amount)}</td></tr>`;
 }
+
+/* =========================================================
+   📅 가족 캘린더 (가족 모두 공유 · 아이디별 색상 · 반복 일정)
+   ========================================================= */
+const CAL_COLORS = {dad:'#2563eb', mom:'#db2777', son:'#16a34a', daughter:'#ea580c'};
+const REPEAT_LABEL = {none:'반복 안 함', weekly:'매주', monthly:'매월', yearly:'매년'};
+const HOLIDAYS = {'01-01':'신정','03-01':'삼일절','05-05':'어린이날','06-06':'현충일','08-15':'광복절','10-03':'개천절','10-09':'한글날','12-25':'성탄절'};
+const accColor = a => (a && (a.color || CAL_COLORS[relOf(a)])) || '#64748b';
+const accById = id => DB.accounts.find(a=>a.id===id);
+const calEvents = () => (DB.calendar = DB.calendar || []);
+function occurrences(ev, from, to){
+  const start=ev.date, end = ev.until && ev.until<to ? ev.until : to, out=[];
+  if(start>end) return out;
+  const r=ev.repeat||'none', od=+start.slice(8);
+  if(r==='none'){ if(start>=from) out.push(start); }
+  else if(r==='weekly'){ const d=parseD(start); if(from>start){ const gap=Math.floor((parseD(from)-d)/864e5/7); d.setDate(d.getDate()+gap*7); }
+    for(let g=0; g<600; g++){ const s=ymd(d); if(s>end) break; if(s>=from) out.push(s); d.setDate(d.getDate()+7); } }
+  else if(r==='monthly'){ let m = ym(start)>ym(from)? ym(start) : ym(from);
+    for(let g=0; g<600 && m<=ym(end); g++, m=addMonths(m,1)){ const s=`${m}-${pad(Math.min(od,daysInMonth(m)))}`; if(s>=start&&s>=from&&s<=end) out.push(s); } }
+  else if(r==='yearly'){ const md=start.slice(5); for(let y=Math.max(+start.slice(0,4),+from.slice(0,4)); y<=+end.slice(0,4); y++){
+    let s=`${y}-${md}`; if(md==='02-29' && daysInMonth(`${y}-02`)===28) s=`${y}-02-28`; if(s>=start&&s>=from&&s<=end) out.push(s); } }
+  return out.filter(s=>!(ev.exdates||[]).includes(s));
+}
+function eventsInRange(from,to){ // [{ev,date}] 시간순
+  const hide=S.calHide||[]; const list=[];
+  calEvents().forEach(ev=>{ if(hide.includes(ev.owner)) return; occurrences(ev,from,to).forEach(d=>list.push({ev,date:d})); });
+  return list.sort((a,b)=>(a.date+(a.ev.time||'00:00')).localeCompare(b.date+(b.ev.time||'00:00')));
+}
+function renderCalendar(){
+  const box=$('calBox'); if(!box) return;
+  const m=S.calM||(S.calM=todayStr().slice(0,7)), [Y,M]=m.split('-').map(Number), today=todayStr();
+  const first=parseD(m+'-01'), startD=new Date(first); startD.setDate(1-first.getDay());
+  const days=[...Array(42)].map((_,i)=>{ const d=new Date(startD); d.setDate(startD.getDate()+i); return ymd(d); });
+  const byDay={}; eventsInRange(days[0],days[41]).forEach(o=>(byDay[o.date]=byDay[o.date]||[]).push(o));
+  const sel=S.calDay||today, me=SES.acc, hide=S.calHide||[];
+  const legend=DB.accounts.map(a=>`<span class="lg ${hide.includes(a.id)?'off':''}" onclick="calToggle('${a.id}')"><i style="background:${accColor(a)}"></i>${relIcon(a)} ${esc(a.name)}</span>`).join('');
+  const cells=days.map(d=>{ const ev=byDay[d]||[], hol=HOLIDAYS[d.slice(5)], dow=parseD(d).getDay();
+    return `<div class="cell ${ym(d)!==m?'other':''} ${d===today?'today':''} ${d===sel?'sel':''}" onclick="calPick('${d}')">
+      <span class="dn ${dow===0||hol?'sun':dow===6?'sat':''}">${+d.slice(8)}</span>${hol?`<span class="hol">${hol}</span>`:''}
+      ${ev.slice(0,3).map(o=>`<span class="chip" style="background:${accColor(accById(o.ev.owner))}" title="${esc(o.ev.title)}">${o.ev.repeat&&o.ev.repeat!=='none'?'🔁':''}${o.ev.time?o.ev.time+' ':''}${esc(o.ev.title)}</span>`).join('')}
+      ${ev.length>3?`<span class="more">+${ev.length-3}개</span>`:''}</div>`; }).join('');
+  const dayList=(byDay[sel]||eventsInRange(sel,sel)).map(o=>{ const a=accById(o.ev.owner), mine=o.ev.owner===me.id;
+    return `<div class="evrow" style="border-left:4px solid ${accColor(a)}"><div class="row between"><b>${o.ev.time?o.ev.time+' · ':''}${esc(o.ev.title)}</b><span class="muted">${a?relIcon(a)+' '+esc(a.name):'(삭제된 아이디)'}</span></div>
+      ${o.ev.repeat&&o.ev.repeat!=='none'?`<div class="muted">🔁 ${REPEAT_LABEL[o.ev.repeat]} 반복${o.ev.until?` (~${o.ev.until})`:''}</div>`:''}${o.ev.memo?`<div class="muted">${esc(o.ev.memo)}</div>`:''}
+      ${mine?`<div class="row" style="margin-top:4px"><button class="btn sub sm" onclick="calEdit('${o.ev.id}')">수정</button>${o.ev.repeat&&o.ev.repeat!=='none'?`<button class="btn sub sm" onclick="calDel('${o.ev.id}','${o.date}')">이 날만 삭제</button><button class="btn sub sm" onclick="calDel('${o.ev.id}')">반복 전체 삭제</button>`:`<button class="btn sub sm" onclick="calDel('${o.ev.id}')">삭제</button>`}</div>`:''}</div>`; }).join('') || '<p class="muted">일정이 없습니다.</p>';
+  const up=eventsInRange(today, (()=>{const d=parseD(today); d.setDate(d.getDate()+13); return ymd(d);})()).slice(0,8);
+  const e = S.calEdit? calEvents().find(x=>x.id===S.calEdit) : null;
+  box.innerHTML = `
+   <div class="row between"><h3 style="margin:0">📅 가족 캘린더</h3>
+    <div class="row"><button class="btn sub sm" onclick="calMove(-1)">◀</button><b style="font-size:16px;min-width:110px;text-align:center">${Y}년 ${M}월</b><button class="btn sub sm" onclick="calMove(1)">▶</button><button class="btn sub sm" onclick="S.calM=todayStr().slice(0,7);S.calDay=todayStr();renderCalendar()">오늘</button></div></div>
+   <div class="legend calleg" style="margin:8px 0">${legend}<span class="muted">· 이름을 누르면 보이기/숨기기</span></div>
+   <div class="calwrap">
+    <div><div class="cal">${['일','월','화','수','목','금','토'].map((d,i)=>`<div class="dow ${i===0?'sun':i===6?'sat':''}">${d}</div>`).join('')}${cells}</div></div>
+    <div class="calside">
+     <h4>${+sel.slice(5,7)}월 ${+sel.slice(8)}일 (${'일월화수목금토'[parseD(sel).getDay()]}) 일정</h4>${dayList}
+     <h4 style="margin-top:14px">${e?'✏️ 일정 수정':'+ 내 일정 추가'} <span class="chipdot" style="background:${accColor(me)}"></span></h4>
+     <div class="calform">
+      <input id="ceT" placeholder="제목 (예: 민준 학원, 결혼기념일)" value="${e?esc(e.title):''}">
+      <div class="row"><input type="date" id="ceD" value="${e?e.date:sel}" style="flex:1"><input type="time" id="ceTm" value="${e?e.time||'':''}" style="flex:1"></div>
+      <div class="row"><select id="ceR" style="flex:1">${Object.entries(REPEAT_LABEL).map(([k,v])=>`<option value="${k}" ${(e?e.repeat:'none')===k?'selected':''}>${v}</option>`).join('')}</select>
+       <label style="flex:1;flex-direction:row;align-items:center;gap:4px">까지<input type="date" id="ceU" value="${e?e.until||'':''}" style="flex:1" title="비워두면 계속 반복"></label></div>
+      <input id="ceM" placeholder="메모 (선택)" value="${e?esc(e.memo||''):''}">
+      <div class="row"><button class="btn" id="ceBtn" onclick="calSave()">${e?'수정 저장':'추가'}</button>${e?'<button class="btn sub" onclick="S.calEdit=null;renderCalendar()">취소</button>':''}</div>
+      <p class="muted" style="margin:0">🔁 매월·매년 반복을 고르면 다음 달·내년에도 자동으로 표시됩니다. (생일·기념일은 ‘매년’, 용돈날·학원비는 ‘매월’)</p>
+     </div>
+     <h4 style="margin-top:14px">⏰ 앞으로 2주 일정</h4>
+     ${up.map(o=>`<div class="muted" style="margin:3px 0"><span class="chipdot" style="background:${accColor(accById(o.ev.owner))}"></span> ${o.date.slice(5).replace('-','/')} ${o.ev.time||''} <b style="color:var(--text)">${esc(o.ev.title)}</b></div>`).join('')||'<p class="muted">예정된 일정이 없습니다.</p>'}
+    </div></div>
+   <p class="muted" style="margin:8px 0 0">📌 캘린더는 가족 모두가 함께 봅니다 (가계부와 달리 암호화되지 않으니 비밀번호·계좌번호 같은 민감한 내용은 적지 마세요). 수정·삭제는 일정을 만든 본인만 할 수 있습니다.</p>`;
+}
+function calMove(k){ S.calM=addMonths(S.calM||todayStr().slice(0,7),k); renderCalendar(); }
+function calPick(d){ S.calDay=d; if(ym(d)!==S.calM) S.calM=ym(d); renderCalendar(); }
+function calToggle(id){ S.calHide=S.calHide||[]; S.calHide = S.calHide.includes(id)? S.calHide.filter(x=>x!==id) : [...S.calHide,id]; renderCalendar(); }
+function calEdit(id){ S.calEdit=id; renderCalendar(); $('ceT').focus(); }
+function calSave(){
+  const title=$('ceT').value.trim(), date=$('ceD').value; if(!title||!date) return alert('제목과 날짜를 입력하세요.');
+  const repeat=$('ceR').value, until=repeat==='none'?'':$('ceU').value;
+  if(until && until<date) return alert('반복 종료일이 시작일보다 빠릅니다.');
+  const data={title,date,time:$('ceTm').value,repeat,until,memo:$('ceM').value.trim()};
+  if(S.calEdit){ const ev=calEvents().find(x=>x.id===S.calEdit); if(ev && ev.owner===SES.acc.id) Object.assign(ev,data); S.calEdit=null; }
+  else calEvents().push({id:uid(),owner:SES.acc.id,createdAt:todayStr(),exdates:[],...data});
+  S.calDay=date; S.calM=ym(date); persist(); renderCalendar();
+}
+function calDel(id, onlyDate){ const ev=calEvents().find(x=>x.id===id); if(!ev||ev.owner!==SES.acc.id) return;
+  if(onlyDate){ if(!confirm(`${onlyDate} 하루만 삭제할까요? (다른 날 반복은 유지)`)) return; ev.exdates=[...(ev.exdates||[]),onlyDate]; }
+  else { if(!confirm(`'${ev.title}' 일정을 ${ev.repeat&&ev.repeat!=='none'?'반복 전체 ':''}삭제할까요?`)) return; DB.calendar=calEvents().filter(x=>x.id!==id); }
+  if(S.calEdit===id) S.calEdit=null; persist(); renderCalendar(); }
 
 /* =========================================================
    화면: 자녀 대시보드 (수입·지출만)
@@ -1322,6 +1431,7 @@ function render(){
   $('txFormCard').style.display = VIEW.readOnly?'none':'block';
   const R={dash:isKid()?renderKidDash:renderDash,tx:renderTxList,fixed:renderFixed,budget:renderBudget,debt:renderDebt,asset:renderAsset,goal:renderGoal,analysis:renderAnalysis,roadmap:renderRoadmap,stash:renderStash,settings:renderSettings,help:renderHelp}[S.tab];
   R&&R();
+  if(S.tab==='dash' && !VIEW.readOnly){ $('dash').insertAdjacentHTML('afterbegin','<div class="card" id="calBox" style="margin-bottom:14px"></div>'); renderCalendar(); }
 }
 function boot(){
   $('famTitle').textContent = '💰 '+(DB.family||'우리 가족')+' 재무 로드맵';
