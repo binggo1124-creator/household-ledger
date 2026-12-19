@@ -67,42 +67,51 @@ svg text{font-family:inherit}
 .steps li.now:before{background:var(--inc);color:#fff}
 .help h2{font-size:17px;margin-top:24px}.help p,.help li{line-height:1.7}
 .scroll{max-height:520px;overflow:auto}
+#auth{display:none;min-height:100vh;align-items:center;justify-content:center;padding:20px;background:linear-gradient(135deg,#111827,#1e3a8a)}
+.authbox{width:100%;max-width:440px;display:flex;flex-direction:column;gap:10px}
+.authbox h2{margin:0}
+#viewNote{display:none;background:#eff6ff;border-bottom:1px solid #bfdbfe;padding:8px 20px;font-size:14px}
 @media print{header,nav,.noprint{display:none!important}section{display:block!important}}
 </style>
 </head>
 <body>
+<div id="auth"></div>
+<div id="app" style="display:none">
 <header>
-  <h1>💰 우리집 재무 로드맵</h1>
-  <label style="color:#9ca3af;flex-direction:row;align-items:center">사용자
-    <select id="profileSel" onchange="switchProfile(this.value)"></select></label>
+  <h1 id="famTitle">💰 우리 가족 재무 로드맵</h1>
+  <span id="who" style="font-size:14px"></span>
+  <label id="viewWrap" style="color:#9ca3af;flex-direction:row;align-items:center">보기
+    <select id="viewSel" onchange="switchView(this.value)"></select></label>
   <label style="color:#9ca3af;flex-direction:row;align-items:center">기준 월
     <input type="month" id="monthSel" onchange="S.month=this.value;render()"></label>
   <span class="grow"></span>
   <span id="saveState"></span>
-  <button class="btn sub sm" onclick="exportJSON()">💾 백업 다운로드</button>
+  <button class="btn sub sm" onclick="exportJSON()">💾 백업</button>
+  <button class="btn sub sm" onclick="logout()">로그아웃</button>
 </header>
 <div class="banner" id="banner"></div>
 <nav id="nav"></nav>
+<div id="viewNote"></div>
 <main>
 <!-- 대시보드 -->
 <section id="dash"></section>
 
 <!-- 거래 입력 -->
 <section id="tx">
-  <div class="card">
-    <h3>✏️ 수입·지출 기록 <span class="muted">— 하루 1분, 영수증/문자 보고 바로 입력하세요</span></h3>
+  <div class="card" id="txFormCard">
+    <h3 id="txFormTitle">✏️ 수입·지출 기록 <span class="muted">— 하루 1분, 영수증/문자 보고 바로 입력하세요</span></h3>
     <div class="row" style="margin-bottom:10px">
       <div class="seg" id="kindSeg">
-        <button data-k="expense" class="on">지출</button><button data-k="income">수입</button><button data-k="saving">저축·투자</button>
+        <button data-k="expense" class="on">지출</button><button data-k="income">수입</button><button data-k="saving" id="kSav">저축·투자</button>
       </div>
       <span class="muted" id="kindHint"></span>
     </div>
     <div class="form">
       <label>날짜<input type="date" id="fDate"></label>
       <label>분류<select id="fCat"></select></label>
-      <label>고정/변동<select id="fNature"><option value="variable">변동비</option><option value="fixed">고정비</option></select></label>
+      <label id="fNatureWrap">고정/변동<select id="fNature"><option value="variable">변동비</option><option value="fixed">고정비</option></select></label>
       <label>금액(원)<input id="fAmt" inputmode="numeric" placeholder="예: 12,000"></label>
-      <label>결제수단<select id="fMethod"><option>체크카드</option><option>신용카드</option><option>현금</option><option>계좌이체</option><option>간편결제</option><option>자동이체</option></select></label>
+      <label id="fMethodWrap">결제수단<select id="fMethod"><option>체크카드</option><option>신용카드</option><option>현금</option><option>계좌이체</option><option>간편결제</option><option>자동이체</option></select></label>
       <label style="grid-column:span 2">메모<input id="fMemo" placeholder="예: 마트 장보기"></label>
       <div class="row"><button class="btn" id="fSave" onclick="saveTx()">기록하기</button><button class="btn sub" onclick="resetTxForm()">취소</button></div>
     </div>
@@ -135,8 +144,10 @@ svg text{font-family:inherit}
 <!-- 설정 -->
 <section id="settings"></section>
 <!-- 도움말 -->
+<section id="stash"></section>
 <section id="help" class="help"></section>
 </main>
+</div>
 
 <script>
 "use strict";
@@ -151,16 +162,17 @@ const ADULT_CATS = {
 };
 const KID_CATS = {
   income:['용돈','세뱃돈/선물받은 돈','심부름/집안일','기타 받은 돈'],
-  saving:['저금통','은행 저축','목표 저축'],
-  fixed:['교통카드','휴대폰 요금'],
-  variable:['간식','학용품','책','장난감/게임','친구들과','선물','기타']
+  saving:[],
+  fixed:[],
+  variable:['간식','학용품','책','교통','장난감/게임','친구들과','선물','기타']
 };
 const KIND_LABEL = {income:'수입',expense:'지출',saving:'저축·투자'};
 const NATURE_LABEL = {fixed:'고정비',variable:'변동비'};
 const ASSET_TYPES = ['현금/입출금','예금/적금','투자(주식/ETF/펀드)','연금(IRP/연금저축/퇴직)','부동산(보증금 포함)','자동차/기타'];
 const DEBT_TYPES = ['주택담보대출','전세자금대출','신용대출','마이너스통장','카드론/현금서비스','학자금대출','자동차할부','기타'];
-const TABS_ADULT = [['dash','📊 대시보드'],['tx','✏️ 가계부'],['fixed','📌 고정비'],['budget','🎯 예산'],['debt','💳 부채'],['asset','🏦 자산'],['goal','🚩 목표'],['analysis','📈 분석'],['roadmap','🗺️ 재무로드맵'],['settings','⚙️ 설정·백업'],['help','❓ 사용법']];
-const TABS_KID = [['dash','📊 내 용돈'],['tx','✏️ 용돈기입장'],['budget','🎯 예산'],['goal','🚩 저축 목표'],['analysis','📈 분석'],['settings','⚙️ 설정·백업'],['help','❓ 사용법']];
+const TABS_ADULT = [['dash','📊 대시보드'],['tx','✏️ 가계부'],['fixed','📌 고정비'],['budget','🎯 예산'],['debt','💳 부채'],['asset','🏦 자산'],['goal','🚩 목표'],['analysis','📈 분석'],['roadmap','🗺️ 재무로드맵'],['stash','🤫 내 비상금'],['settings','⚙️ 계정·가족·백업'],['help','❓ 사용법']];
+const TABS_KID = [['dash','📊 내 용돈'],['tx','✏️ 용돈기입장'],['analysis','📈 분석'],['settings','⚙️ 내 계정'],['help','❓ 사용법']];
+const TABS_VIEWKID = [['dash','📊 용돈 현황'],['tx','🧾 용돈기입장'],['analysis','📈 분석']];
 const PALETTE = ['#2563eb','#e11d48','#059669','#d97706','#7c3aed','#0891b2','#db2777','#65a30d','#ea580c','#4f46e5','#0d9488','#a16207','#9333ea','#64748b'];
 
 /* =========================================================
@@ -187,48 +199,112 @@ const weekStart = s => { const d=parseD(s); const w=(d.getDay()+6)%7; d.setDate(
 const fmtInput = el => { const v=num(el.value); el.value = v? v.toLocaleString('ko-KR'):''; };
 
 /* =========================================================
-   상태 저장 (브라우저 저장소 + 선택: 내 컴퓨터 파일 자동저장)
+   보안 저장소: 사람마다 본인 비밀번호로 데이터를 암호화합니다
+   - 부부는 서로의 데이터를 열 수 없음 (각자 비밀번호로만 복호화)
+   - 자녀 데이터 열쇠는 부모 각자의 공개키로도 잠가 두어 부모가 열람 가능
    ========================================================= */
-const KEY = 'myFinanceRoadmap_v1';
-let DB = null;          // 전체 데이터
-let S = {tab:'dash', month: todayStr().slice(0,7), kind:'expense', anaTab:'month'}; // 화면 상태
-let fileHandle = null;
+const KEY = 'myFinanceFamily_v2', OLD_KEY = 'myFinanceRoadmap_v1';
+let DB = null;   // {version, family, accounts:[...], lastBackup}
+let SES = null;  // 로그인 세션 {acc, dek, priv, data, kids:{id:data}}
+let VIEW = null; // 지금 화면에 보이는 가계부 {acc, data, readOnly}
+let S = {tab:'dash', month: todayStr().slice(0,7), kind:'expense', anaTab:'month'};
+let fileHandle = null, pending = null;
 
-function newProfile(name, mode){
-  return {id:uid(), name, mode, tx:[], recurring:[], debts:[], assets:[], budgets:{}, goals:[], snapshots:{}, genKeys:[], customCats:{income:[],saving:[],fixed:[],variable:[]},
-    plan:{age:40,retireAge:60,lifeAge:90,ret:5,infl:2.5}};
+function newProfile(){
+  return {tx:[], recurring:[], debts:[], assets:[], budgets:{}, goals:[], snapshots:{}, genKeys:[], customCats:{income:[],saving:[],fixed:[],variable:[]},
+    plan:{age:40,retireAge:60,lifeAge:90,ret:5,infl:2.5}, stash:[]};
 }
 function load(){
   try{ DB = JSON.parse(localStorage.getItem(KEY)); }catch(e){ DB=null; }
-  if(!DB || !DB.profiles || !DB.profiles.length){
-    DB = {version:1, profiles:[newProfile('나','adult')], current:null, lastBackup:null};
-    DB.current = DB.profiles[0].id;
+  if(!DB || !Array.isArray(DB.accounts)) DB = {version:2, family:'', accounts:[], lastBackup:null};
+}
+
+// ---- 암호화 도구 (브라우저 내장 Web Crypto) ----
+const TE=new TextEncoder(), TD=new TextDecoder();
+function b64(buf){ const u=new Uint8Array(buf); let s=''; for(let i=0;i<u.length;i+=0x8000) s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); return btoa(s); }
+const unb64 = s => Uint8Array.from(atob(s), c=>c.charCodeAt(0));
+const rand = n => crypto.getRandomValues(new Uint8Array(n));
+async function pwKey(pw, salt){ const base=await crypto.subtle.importKey('raw',TE.encode(pw),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:210000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']); }
+async function aesEnc(key, bytes){ const iv=rand(12); return {iv:b64(iv), ct:b64(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,bytes))}; }
+async function aesDec(key, o){ return new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(o.iv)},key,unb64(o.ct))); }
+const newDEK = () => crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['encrypt','decrypt']);
+const importDEK = raw => crypto.subtle.importKey('raw',raw,{name:'AES-GCM'},true,['encrypt','decrypt']);
+const rawOf = async k => new Uint8Array(await crypto.subtle.exportKey('raw',k));
+async function wrapPw(dek, pw){ const salt=rand(16); return {salt:b64(salt), ...await aesEnc(await pwKey(pw,salt), await rawOf(dek))}; }
+async function unwrapPw(w, pw){ return importDEK(await aesDec(await pwKey(pw,unb64(w.salt)), w)); }
+const encData = async (dek,obj) => aesEnc(dek, TE.encode(JSON.stringify(obj)));
+const decData = async (dek,o) => JSON.parse(TD.decode(await aesDec(dek,o)));
+const RSA = {name:'RSA-OAEP',hash:'SHA-256'};
+async function makeKeyPair(dek){ const kp=await crypto.subtle.generateKey({...RSA,modulusLength:2048,publicExponent:new Uint8Array([1,0,1])},true,['encrypt','decrypt']);
+  return {pub:b64(await crypto.subtle.exportKey('spki',kp.publicKey)), privEnc:await aesEnc(dek,new Uint8Array(await crypto.subtle.exportKey('pkcs8',kp.privateKey))), priv:kp.privateKey}; }
+async function loadPriv(dek, privEnc){ return crypto.subtle.importKey('pkcs8',await aesDec(dek,privEnc),RSA,false,['decrypt']); }
+async function rsaWrap(pub, dek){ const k=await crypto.subtle.importKey('spki',unb64(pub),RSA,false,['encrypt']); return b64(await crypto.subtle.encrypt(RSA,k,await rawOf(dek))); }
+async function rsaUnwrap(priv, ct){ return importDEK(new Uint8Array(await crypto.subtle.decrypt(RSA,priv,unb64(ct)))); }
+function genCode(){ const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; const r=rand(16); let s=''; r.forEach((b,i)=>{ s+=A[b%32]; if(i%4===3&&i<15) s+='-'; }); return s; }
+const normCode = c => String(c).toUpperCase().replace(/[^A-Z0-9]/g,'');
+
+// ---- 계정 ----
+const parents = () => DB.accounts.filter(a=>a.role==='parent');
+const kids = () => DB.accounts.filter(a=>a.role==='kid');
+const findUser = u => DB.accounts.find(a=>a.username.toLowerCase()===String(u).trim().toLowerCase());
+function checkNewAccount(name, username, pw, role){
+  if(!name) return '이름을 입력하세요.';
+  if(!/^[A-Za-z0-9_]{3,20}$/.test(username)) return '아이디는 영문·숫자 3~20자로 만들어 주세요.';
+  if(findUser(username)) return '이미 있는 아이디입니다.';
+  return checkPw(pw, role);
+}
+function checkPw(pw, role){ const min = role==='kid'?4:6; return (!pw||pw.length<min)? `비밀번호는 ${min}자 이상이어야 합니다.` : ''; }
+async function makeAccount({name, username, role, pw, mustChange, data}){
+  const dek = await newDEK();
+  const acc = {id:uid(), name, username, role, mustChange:!!mustChange, createdAt:todayStr(), wrapPw:await wrapPw(dek,pw), data:await encData(dek, data||newProfile())};
+  let priv=null;
+  if(role==='parent'){ const kp=await makeKeyPair(dek); acc.pub=kp.pub; acc.privEnc=kp.privEnc; priv=kp.priv; }
+  else { acc.parentWraps={}; for(const p of parents()) if(p.pub) acc.parentWraps[p.id]=await rsaWrap(p.pub,dek); }
+  return {acc, dek, priv};
+}
+// 자녀 열람 열쇠를 아직 못 받은 부모에게 나눠줌 (부모/자녀 누구든 로그인하면 자동)
+async function healWraps(){
+  for(const k of kids()){
+    let kdek=null;
+    if(SES.acc.id===k.id) kdek=SES.dek;
+    else if(SES.priv && k.parentWraps?.[SES.acc.id]) { try{ kdek=await rsaUnwrap(SES.priv,k.parentWraps[SES.acc.id]); }catch(e){} }
+    if(!kdek) continue;
+    for(const p of parents()) if(p.pub && !k.parentWraps[p.id]) k.parentWraps[p.id]=await rsaWrap(p.pub,kdek);
   }
 }
-let saveTimer=null;
-function save(){
+async function kidDEK(k){ if(!SES.priv||!k.parentWraps?.[SES.acc.id]) return null; try{ return await rsaUnwrap(SES.priv,k.parentWraps[SES.acc.id]); }catch(e){ return null; } }
+
+// ---- 저장 ----
+function persist(){
   localStorage.setItem(KEY, JSON.stringify(DB));
-  $('saveState').textContent = '자동 저장됨 '+new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'});
-  if(fileHandle){ clearTimeout(saveTimer); saveTimer=setTimeout(writeFile,800); }
+  $('saveState').textContent = '🔒 암호화 저장됨 '+new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'});
+  if(fileHandle){ clearTimeout(persist.t); persist.t=setTimeout(writeFile,800); }
+}
+let saveChain = Promise.resolve();
+function save(){
+  if(!SES || (VIEW && VIEW.readOnly)) return saveChain;
+  const acc=SES.acc, dek=SES.dek, snap=JSON.parse(JSON.stringify(SES.data));
+  saveChain = saveChain.then(async()=>{ acc.data = await encData(dek, snap); persist(); }).catch(e=>console.error(e));
+  return saveChain;
 }
 async function writeFile(){
   try{
     const w = await fileHandle.createWritable();
-    await w.write(JSON.stringify(DB,null,1)); await w.close();
+    await w.write(JSON.stringify(DB)); await w.close();
     DB.lastBackup = new Date().toISOString(); localStorage.setItem(KEY, JSON.stringify(DB));
-    $('saveState').textContent = '📁 내 컴퓨터 파일에 저장됨 '+new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'});
+    $('saveState').textContent = '📁🔒 내 컴퓨터 파일에 암호화 저장됨 '+new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'});
   }catch(e){ $('saveState').textContent='⚠️ 파일 저장 실패 — 설정에서 다시 연결하세요'; }
 }
-// 파일 핸들을 IndexedDB에 기억 (크롬/엣지)
 function idb(){ return new Promise((res,rej)=>{ const r=indexedDB.open('myFinanceFS',1); r.onupgradeneeded=()=>r.result.createObjectStore('h'); r.onsuccess=()=>res(r.result); r.onerror=rej; }); }
 async function idbSet(v){ const d=await idb(); return new Promise(r=>{const t=d.transaction('h','readwrite'); t.objectStore('h').put(v,'file'); t.oncomplete=r;}); }
 async function idbGet(){ const d=await idb(); return new Promise(r=>{const q=d.transaction('h').objectStore('h').get('file'); q.onsuccess=()=>r(q.result); q.onerror=()=>r(null);}); }
 async function connectFile(){
   if(!window.showSaveFilePicker){ alert('이 브라우저는 파일 자동저장을 지원하지 않습니다.\n크롬(Chrome) 또는 엣지(Edge)에서 열어주세요.\n대신 [백업 다운로드] 버튼으로 주기적으로 저장하세요.'); return; }
   try{
-    fileHandle = await window.showSaveFilePicker({suggestedName:'우리집_가계부_데이터.json',types:[{description:'가계부 데이터',accept:{'application/json':['.json']}}]});
+    fileHandle = await window.showSaveFilePicker({suggestedName:'우리가족_가계부_데이터.json',types:[{description:'가계부 데이터',accept:{'application/json':['.json']}}]});
     await idbSet(fileHandle); await writeFile(); renderSettings();
-    alert('연결 완료! 이제 입력할 때마다 이 파일에 자동 저장됩니다.');
+    alert('연결 완료! 이제 가족 누구든 입력할 때마다 이 파일에 (암호화된 상태로) 자동 저장됩니다.');
   }catch(e){}
 }
 async function openFile(){
@@ -236,28 +312,163 @@ async function openFile(){
   try{
     const [h] = await window.showOpenFilePicker({types:[{description:'가계부 데이터',accept:{'application/json':['.json']}}]});
     const data = JSON.parse(await (await h.getFile()).text());
-    if(!data.profiles) throw 0;
-    if(!confirm('이 파일의 데이터로 현재 화면을 바꿉니다. 계속할까요?')) return;
+    if(!Array.isArray(data.accounts)) throw new Error('형식');
+    if(DB.accounts.length && !confirm('이 파일의 가족 데이터로 바꿉니다. 계속할까요?')) return;
     DB=data; fileHandle=h; await idbSet(h);
     if((await h.requestPermission({mode:'readwrite'}))!=='granted') fileHandle=null;
-    save(); boot();
-  }catch(e){ if(e!==undefined && e.name!=='AbortError') alert('파일을 읽을 수 없습니다.'); }
+    localStorage.setItem(KEY, JSON.stringify(DB)); logout(true);
+  }catch(e){ if(e.name!=='AbortError') alert('가족 가계부 데이터 파일이 아닙니다.'); }
 }
 async function restoreFileHandle(){
   if(!window.showSaveFilePicker) return;
   try{
     const h = await idbGet(); if(!h) return;
-    const p = await h.queryPermission({mode:'readwrite'});
-    if(p==='granted'){ fileHandle=h; return; }
-    showBanner(`📁 연결된 저장 파일(<b>${esc(h.name)}</b>)에 다시 자동저장하려면 <button class="btn sm" id="reconBtn">파일 다시 연결</button> 을 눌러주세요.`);
+    if(await h.queryPermission({mode:'readwrite'})==='granted'){ fileHandle=h; return; }
+    showBanner(`📁 저장 파일(<b>${esc(h.name)}</b>)에 계속 자동저장하려면 <button class="btn sm" id="reconBtn">파일 다시 연결</button> 을 눌러주세요.`);
     $('reconBtn').onclick = async()=>{ if((await h.requestPermission({mode:'readwrite'}))==='granted'){ fileHandle=h; hideBanner(); writeFile(); } };
   }catch(e){}
 }
 function showBanner(h){ const b=$('banner'); b.innerHTML=h; b.style.display='block'; }
 function hideBanner(){ $('banner').style.display='none'; }
 
-const P = () => DB.profiles.find(p=>p.id===DB.current) || DB.profiles[0];
-const isKid = () => P().mode==='kid';
+/* =========================================================
+   로그인 · 첫 설정 · 비밀번호 화면
+   ========================================================= */
+function authCard(inner){ $('app').style.display='none'; const a=$('auth'); a.style.display='flex'; a.innerHTML=`<div class="card authbox">${inner}</div>`; const f=a.querySelector('input'); f&&f.focus(); }
+function authMsg(t){ const m=$('authMsg'); if(m){ m.textContent=t; m.style.display=t?'block':'none'; } }
+async function busy(btn, fn){ btn.disabled=true; const t=btn.textContent; btn.textContent='처리 중…'; try{ await fn(); }catch(e){ console.error(e); authMsg('오류: '+e.message); } finally{ if(document.body.contains(btn)){ btn.disabled=false; btn.textContent=t; } } }
+const enterGo = id => `onkeydown="if(event.key==='Enter')document.getElementById('${id}').click()"`;
+
+function showLogin(){
+  if(!DB.accounts.length) return showSetup();
+  authCard(`<h2>💰 ${esc(DB.family||'우리 가족')} 재무 로드맵</h2><p class="muted">각자의 아이디로 로그인하세요.</p>
+   <label>아이디<input id="lgU" autocomplete="username"></label>
+   <label>비밀번호<input id="lgP" type="password" autocomplete="current-password" ${enterGo('lgBtn')}></label>
+   <div class="tip warn" id="authMsg" style="display:none"></div>
+   <button class="btn" id="lgBtn" onclick="busy(this,doLogin)">로그인</button>
+   <div class="row between" style="margin-top:6px"><a href="#" onclick="showRecover();return false">비밀번호를 잊었어요</a><a href="#" onclick="openFile();return false">📂 다른 컴퓨터의 가족 파일 열기</a></div>
+   <p class="muted" style="font-size:12px">🔒 가족 각자의 가계부는 본인 비밀번호로 암호화되어 저장됩니다. 부부끼리는 서로 볼 수 없고, 자녀의 용돈기입장은 부모가 볼 수 있습니다.</p>`);
+}
+function showSetup(){
+  let old=null; try{ old=JSON.parse(localStorage.getItem(OLD_KEY)); }catch(e){}
+  const hasOld = old && old.profiles && old.profiles.some(p=>p.tx&&p.tx.length);
+  authCard(`<h2>👋 처음 오셨네요! 가족 가계부 만들기</h2>
+   <p class="muted">먼저 <b>관리자(아빠 또는 엄마)</b> 계정을 만듭니다. 나머지 가족 계정은 로그인 후 [⚙️ 계정·가족] 메뉴에서 만듭니다.</p>
+   <label>가족 이름<input id="suF" placeholder="예: 행복한 우리집"></label>
+   <label>내 이름<input id="suN" placeholder="예: 아빠"></label>
+   <label>아이디 (영문·숫자)<input id="suU" placeholder="예: dad"></label>
+   <label>비밀번호 (6자 이상)<input id="suP" type="password"></label>
+   <label>비밀번호 확인<input id="suP2" type="password" ${enterGo('suBtn')}></label>
+   ${hasOld?`<label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="suOld" checked> 이전 버전 가계부 기록(${old.profiles[0].tx.length}건)을 내 계정으로 가져오기</label>`:''}
+   <div class="tip warn" id="authMsg" style="display:none"></div>
+   <button class="btn" id="suBtn" onclick="busy(this,doSetup)">시작하기</button>
+   <a href="#" onclick="openFile();return false">📂 이미 만든 가족 파일이 있어요 (열기)</a>`);
+}
+async function doSetup(){
+  const f=$('suF').value.trim(), n=$('suN').value.trim(), u=$('suU').value.trim(), p=$('suP').value;
+  const err = checkNewAccount(n,u,p,'parent') || (p!==$('suP2').value?'비밀번호 확인이 일치하지 않습니다.':''); if(err) return authMsg(err);
+  let data=newProfile();
+  if($('suOld')?.checked){ const old=JSON.parse(localStorage.getItem(OLD_KEY)); data={...newProfile(), ...old.profiles[0]}; delete data.id; delete data.name; delete data.mode; data.stash=[]; }
+  DB.family=f||'우리 가족';
+  const {acc,dek,priv} = await makeAccount({name:n,username:u,role:'parent',pw:p,data});
+  DB.accounts.push(acc);
+  const code = genCode(); acc.wrapRec = await wrapPw(dek, normCode(code));
+  if($('suOld')?.checked) localStorage.removeItem(OLD_KEY); // 암호화 안 된 옛 데이터 삭제
+  persist();
+  showRecoveryCode(code, ()=>startSession(acc,dek,priv));
+}
+async function doLogin(){
+  const acc=findUser($('lgU').value), pw=$('lgP').value;
+  if(!acc) return authMsg('없는 아이디입니다.');
+  let dek; try{ dek=await unwrapPw(acc.wrapPw,pw); }catch(e){ return authMsg('비밀번호가 맞지 않습니다.'); }
+  if(acc.mustChange){ pending={acc,dek}; return showFirstChange(); }
+  await startSession(acc,dek);
+}
+function showFirstChange(){
+  const a=pending.acc;
+  authCard(`<h2>🔑 ${esc(a.name)}님, 나만의 비밀번호를 정해주세요</h2>
+   <p class="muted">처음 받은 임시 비밀번호는 다른 가족이 알고 있으니 꼭 바꿔야 합니다.${a.role==='parent'?' <b>새 비밀번호로 바꾸는 순간 내 가계부는 나만 열 수 있게 됩니다.</b>':''}</p>
+   <label>새 비밀번호 (${a.role==='kid'?4:6}자 이상)<input id="fcP" type="password"></label>
+   <label>새 비밀번호 확인<input id="fcP2" type="password" ${enterGo('fcBtn')}></label>
+   <div class="tip warn" id="authMsg" style="display:none"></div>
+   <button class="btn" id="fcBtn" onclick="busy(this,doFirstChange)">저장하고 시작</button>`);
+}
+async function doFirstChange(){
+  const {acc}=pending; let {dek}=pending; const p=$('fcP').value;
+  const err=checkPw(p,acc.role)||(p!==$('fcP2').value?'비밀번호 확인이 일치하지 않습니다.':''); if(err) return authMsg(err);
+  let priv=null;
+  if(acc.role==='parent'){
+    // 임시 비밀번호를 알던 사람이 볼 수 없도록 열쇠를 새로 만듭니다
+    const data=await decData(dek,acc.data); dek=await newDEK();
+    const kp=await makeKeyPair(dek); acc.pub=kp.pub; acc.privEnc=kp.privEnc; priv=kp.priv;
+    acc.data=await encData(dek,data);
+    kids().forEach(k=>{ if(k.parentWraps) delete k.parentWraps[acc.id]; });
+  }
+  acc.wrapPw=await wrapPw(dek,p); acc.mustChange=false; pending=null;
+  if(acc.role==='parent'){ const code=genCode(); acc.wrapRec=await wrapPw(dek,normCode(code)); persist(); showRecoveryCode(code,()=>startSession(acc,dek,priv)); }
+  else { persist(); await startSession(acc,dek); }
+}
+function showRecoveryCode(code, next){
+  authCard(`<h2>🧾 복구 코드를 꼭 적어두세요</h2>
+   <p>비밀번호를 잊어버렸을 때 <b>이 코드만이 내 가계부를 되살릴 수 있습니다.</b> 가족도, 개발자도 대신 열어줄 수 없습니다.</p>
+   <div style="font-size:22px;font-weight:700;letter-spacing:2px;text-align:center;padding:14px;background:#f3f4f6;border-radius:10px;font-family:monospace">${code}</div>
+   <p class="muted">종이에 적어 안전한 곳에 보관하세요. (배우자에게 보여주지 마세요)</p>
+   <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="rcOk"> 적어두었습니다</label>
+   <button class="btn" id="rcBtn">계속</button>`);
+  window._rcNext=next;
+  $('rcBtn').onclick=()=>{ if(!$('rcOk').checked) return alert('복구 코드를 적어두셨나요? 체크해 주세요.'); next(); };
+}
+function showRecover(){
+  authCard(`<h2>🔓 비밀번호 다시 만들기</h2>
+   <p class="muted"><b>부모</b>: 계정을 만들 때 받은 복구 코드로 다시 만듭니다.<br><b>자녀</b>: 엄마·아빠에게 [⚙️ 계정·가족 → 비밀번호 초기화]를 부탁하세요.</p>
+   <label>아이디<input id="rvU"></label>
+   <label>복구 코드<input id="rvC" placeholder="XXXX-XXXX-XXXX-XXXX"></label>
+   <label>새 비밀번호<input id="rvP" type="password"></label>
+   <label>새 비밀번호 확인<input id="rvP2" type="password" ${enterGo('rvBtn')}></label>
+   <div class="tip warn" id="authMsg" style="display:none"></div>
+   <button class="btn" id="rvBtn" onclick="busy(this,doRecover)">비밀번호 바꾸기</button>
+   <a href="#" onclick="showLogin();return false">← 로그인으로</a>`);
+}
+async function doRecover(){
+  const acc=findUser($('rvU').value), p=$('rvP').value;
+  if(!acc||!acc.wrapRec) return authMsg('복구 코드가 없는 계정입니다. 자녀는 부모님께 초기화를 부탁하세요.');
+  const err=checkPw(p,acc.role)||(p!==$('rvP2').value?'비밀번호 확인이 일치하지 않습니다.':''); if(err) return authMsg(err);
+  let dek; try{ dek=await unwrapPw(acc.wrapRec,normCode($('rvC').value)); }catch(e){ return authMsg('복구 코드가 맞지 않습니다.'); }
+  acc.wrapPw=await wrapPw(dek,p); acc.mustChange=false;
+  const code=genCode(); acc.wrapRec=await wrapPw(dek,normCode(code)); persist();
+  showRecoveryCode(code, ()=>startSession(acc,dek));
+}
+async function startSession(acc, dek, priv){
+  if(acc.role==='parent' && !priv) priv=await loadPriv(dek,acc.privEnc);
+  const data={...newProfile(), ...await decData(dek,acc.data)};
+  SES={acc,dek,priv,data,kids:{}};
+  await healWraps();
+  for(const k of kids()){ const kd=await kidDEK(k); if(kd){ try{ SES.kids[k.id]={...newProfile(),...await decData(kd,k.data)}; }catch(e){} } }
+  VIEW={acc,data,readOnly:false};
+  persist();
+  $('auth').style.display='none'; $('app').style.display='block';
+  S.tab='dash'; boot();
+  if(!data.tx.length && acc.role==='parent' && DB.accounts.length===1) go('help');
+}
+async function logout(silent){
+  await saveChain; SES=null; VIEW=null; pending=null; hideBanner();
+  ['dash','fixed','budget','debt','asset','goal','analysis','roadmap','stash','settings','help'].forEach(id=>{ const e=$(id); if(e) e.innerHTML=''; });
+  $('txTable').innerHTML='';
+  showLogin();
+}
+// 10분 동안 아무 조작이 없으면 자동 잠금
+let lastAct=Date.now(); ['mousemove','keydown','click','touchstart'].forEach(e=>addEventListener(e,()=>lastAct=Date.now(),{passive:true}));
+setInterval(()=>{ if(SES && Date.now()-lastAct>10*60*1000){ logout(); } },30000);
+
+async function switchView(id){
+  if(id===SES.acc.id){ VIEW={acc:SES.acc,data:SES.data,readOnly:false}; }
+  else { const k=DB.accounts.find(a=>a.id===id); const kd=await kidDEK(k); if(!kd){ alert('아직 이 자녀의 용돈기입장을 열 수 있는 열쇠가 없습니다.\n자녀가 한 번 로그인하면 연결됩니다.'); $('viewSel').value=VIEW.acc.id; return; }
+    const data={...newProfile(),...await decData(kd,k.data)}; SES.kids[k.id]=data; VIEW={acc:k,data,readOnly:true}; }
+  S.tab='dash'; boot();
+}
+
+const P = () => VIEW.data;
+const isKid = () => VIEW.acc.role==='kid';
 function cats(group){ const base = isKid()?KID_CATS:ADULT_CATS; return [...base[group], ...(P().customCats?.[group]||[])]; }
 
 /* =========================================================
@@ -415,7 +626,7 @@ function renderDash(){
   ${!isKid()?`<div class="grid g2" style="margin-top:14px">
     <div class="card"><h3>⚖️ 50 / 30 / 20 균형 체크 <span class="muted">필수(고정) 50 · 선택(변동) 30 · 저축 20</span></h3>${rule503020(s)}</div>
     <div class="card"><h3>🧾 최근 기록</h3><table>${recent.map(txRow).join('')||'<tr><td class="muted">기록 없음</td></tr>'}</table></div></div>`
-  : `<div class="card" style="margin-top:14px"><h3>🧾 최근 기록</h3><table>${recent.map(txRow).join('')||'<tr><td class="muted">기록 없음</td></tr>'}</table></div>`}`;
+  : ''}${renderFamilyCard()}`;
 }
 function rule503020(s){
   if(!s.inc) return '<p class="muted">이번 달 수입을 입력하면 계산됩니다.</p>';
@@ -425,27 +636,69 @@ function rule503020(s){
    + `<p class="muted">※ 한국 가계 현실에서는 50/30/20 이 빡빡할 수 있어요. 저축 20% 이상만 지켜도 훌륭합니다.</p>`;
 }
 function txRow(t){
-  const tag = t.kind==='income'?'<span class="tag inc">수입</span>':t.kind==='saving'?'<span class="tag sav">저축</span>':t.nature==='fixed'?'<span class="tag fix">고정</span>':'<span class="tag var">변동</span>';
+  const tag = t.kind==='income'?`<span class="tag inc">${isKid()?'받음':'수입'}</span>`:t.kind==='saving'?'<span class="tag sav">저축</span>':t.nature==='fixed'?'<span class="tag fix">고정</span>':`<span class="tag var">${isKid()?'씀':'변동'}</span>`;
   const cls = t.kind==='income'?'inc':t.kind==='saving'?'sav':'exp';
   return `<tr><td class="muted">${t.date.slice(5)}</td><td>${tag} ${esc(t.cat)}</td><td class="muted">${esc(t.memo||'')}</td><td class="num ${cls}">${t.kind==='income'?'+':'-'}${won(t.amount)}</td></tr>`;
+}
+
+/* =========================================================
+   화면: 자녀 대시보드 (수입·지출만)
+   ========================================================= */
+function renderKidDash(){
+  const m=S.month, s=monthStats(m), prev=monthStats(addMonths(m,-1)), p=P(); const [Y,M]=m.split('-').map(Number);
+  const allBal = sumBy(p.tx,'income') - sumBy(p.tx,'expense');
+  const months=[...Array(6)].map((_,i)=>addMonths(m,i-5)); const st=months.map(monthStats);
+  const recent=[...s.L].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,10);
+  const tips=[]; const top=catBreakdown(s.L,'expense')[0];
+  if(!p.tx.length) tips.push(['tip','용돈을 받거나 돈을 쓰면 <b>✏️ 용돈기입장</b>에 바로 적어보세요!']);
+  if(s.inc && s.exp>s.inc) tips.push(['warn',`이번 달 받은 돈보다 ${won(s.exp-s.inc)} 더 썼어요. 다음엔 꼭 필요한 것만 사 볼까요?`]);
+  if(s.inc && s.exp<=s.inc) tips.push(['good',`이번 달 ${won(s.inc-s.exp)} 남았어요 👍 남은 돈을 모으면 큰 돈이 돼요!`]);
+  if(top) tips.push(['tip',`가장 많이 쓴 곳: <b>${esc(top[0])}</b> ${won(top[1])}`]);
+  if(prev.exp && s.exp<prev.exp) tips.push(['good',`지난달보다 ${won(prev.exp-s.exp)} 덜 썼어요. 잘하고 있어요!`]);
+  $('dash').innerHTML = `
+  <div class="row between"><h2 style="margin:0 0 12px">${Y}년 ${M}월 용돈 — ${esc(VIEW.acc.name)}</h2>${VIEW.readOnly?'':'<button class="btn" onclick="go(\'tx\')">+ 적기</button>'}</div>
+  <div class="grid g4">
+    <div class="card kpi"><div class="lbl">이번 달 받은 돈</div><div class="val inc">${won(s.inc)}</div></div>
+    <div class="card kpi"><div class="lbl">이번 달 쓴 돈</div><div class="val exp">${won(s.exp)}</div></div>
+    <div class="card kpi"><div class="lbl">이번 달 남은 돈</div><div class="val" style="color:${s.inc-s.exp>=0?'var(--text)':'var(--exp)'}">${won(s.inc-s.exp)}</div></div>
+    <div class="card kpi"><div class="lbl">지금 가진 돈 (전체 남은 돈)</div><div class="val sav">${won(allBal)}</div><div class="hint">받은 돈 전체 − 쓴 돈 전체</div></div>
+  </div>
+  <div class="grid g2" style="margin-top:14px">
+    <div class="card"><h3>💡 한마디</h3>${tips.map(t=>`<div class="tip ${t[0]==='tip'?'':t[0]}">${t[1]}</div>`).join('')}</div>
+    <div class="card"><h3>🍩 어디에 썼을까? (${M}월)</h3>${donut(catBreakdown(s.L,'expense'))}</div>
+    <div class="card"><h3>📅 최근 6개월</h3>${barChart(months.map(x=>+x.slice(5)+'월'),[{name:'받은 돈',color:'var(--inc)',data:st.map(x=>x.inc)},{name:'쓴 돈',color:'var(--exp)',data:st.map(x=>x.exp)}])}</div>
+    <div class="card"><h3>🧾 최근 기록</h3><table>${recent.map(txRow).join('')||'<tr><td class="muted">기록 없음</td></tr>'}</table></div>
+  </div>`;
+}
+function renderFamilyCard(){
+  const ks=kids(); if(!ks.length) return '';
+  const m=S.month;
+  const rows=ks.map(k=>{ const d=SES.kids[k.id]; if(!d) return `<tr><td>${esc(k.name)}</td><td colspan="4" class="muted">열람 연결 대기 (자녀가 한 번 로그인하면 연결)</td></tr>`;
+    const L=d.tx.filter(t=>ym(t.date)===m); const i=sumBy(L,'income'), e=sumBy(L,'expense');
+    return `<tr><td><a href="#" onclick="switchView('${k.id}');return false"><b>${esc(k.name)}</b></a></td><td class="num inc">${won(i)}</td><td class="num exp">${won(e)}</td><td class="num">${won(i-e)}</td><td class="muted">${L.length}건 기록</td></tr>`; }).join('');
+  return `<div class="card" style="margin-top:14px"><h3>👧👦 자녀 용돈 현황 (${+m.slice(5)}월) <span class="muted">— 이름을 누르면 자세히 볼 수 있어요</span></h3><table><tr><th>자녀</th><th class="num">받은 돈</th><th class="num">쓴 돈</th><th class="num">남은 돈</th><th></th></tr>${rows}</table></div>`;
 }
 
 /* =========================================================
    화면: 가계부 입력/목록
    ========================================================= */
 function setKind(k){
+  if(isKid() && k==='saving') k='expense';
+  $('kSav').style.display=isKid()?'none':''; $('fNatureWrap').style.display=isKid()?'none':''; $('fMethodWrap').style.display=isKid()?'none':'';
+  $('txFormTitle').innerHTML = isKid()? '✏️ 용돈 적기 <span class="muted">— 받거나 쓰면 바로 적어요</span>' : '✏️ 수입·지출 기록 <span class="muted">— 하루 1분, 영수증/문자 보고 바로 입력하세요</span>';
+  $('fMemo').placeholder = isKid()? '예: 떡볶이, 공책' : '예: 마트 장보기';
   S.kind=k; document.querySelectorAll('#kindSeg button').forEach(b=>b.classList.toggle('on',b.dataset.k===k));
-  const groups = k==='expense'?[['고정비','fixed'],['변동비','variable']]:[[KIND_LABEL[k],k]];
+  const groups = k==='expense'?(isKid()?[['쓴 돈','variable']]:[['고정비','fixed'],['변동비','variable']]):[[KIND_LABEL[k],k]];
   $('fCat').innerHTML = groups.map(([lab,g])=>`<optgroup label="${lab}">${cats(g).map(c=>`<option data-g="${g}">${esc(c)}</option>`).join('')}</optgroup>`).join('');
   if(k==='expense') $('fCat').selectedIndex = cats('fixed').length; // 기본: 변동비 첫 항목
   $('fNature').disabled = k!=='expense'; syncNature();
-  $('kindHint').textContent = {expense:'고정비: 매달 거의 같은 돈 (월세·보험·통신) / 변동비: 쓰는 만큼 달라지는 돈 (식비·쇼핑)',income:'월급, 용돈, 부수입 등 들어온 돈',saving:'적금·투자·연금 등 미래를 위해 옮긴 돈 (지출이 아니라 “내 돈의 이동”)'}[k];
+  $('kindHint').textContent = isKid()? {expense:'돈을 쓰면 바로 적어요 (무엇을 샀는지 메모하면 좋아요)',income:'용돈, 세뱃돈, 심부름으로 받은 돈'}[k] : {expense:'고정비: 매달 거의 같은 돈 (월세·보험·통신) / 변동비: 쓰는 만큼 달라지는 돈 (식비·쇼핑)',income:'월급, 용돈, 부수입 등 들어온 돈',saving:'적금·투자·연금 등 미래를 위해 옮긴 돈 (지출이 아니라 “내 돈의 이동”)'}[k];
 }
 function syncNature(){ const o=$('fCat').selectedOptions[0]; if(o && S.kind==='expense') $('fNature').value=o.dataset.g; }
 function resetTxForm(){ $('fId').value=''; $('fAmt').value=''; $('fMemo').value=''; $('fDate').value=todayStr(); $('fSave').textContent='기록하기'; }
 function saveTx(){
   const amount=num($('fAmt').value); if(amount<=0){ alert('금액을 입력하세요'); $('fAmt').focus(); return; }
-  const t={id:$('fId').value||uid(), date:$('fDate').value||todayStr(), kind:S.kind, nature:S.kind==='expense'?$('fNature').value:'', cat:$('fCat').value, amount, method:$('fMethod').value, memo:$('fMemo').value.trim()};
+  const t={id:$('fId').value||uid(), date:$('fDate').value||todayStr(), kind:S.kind, nature:S.kind==='expense'?(isKid()?'variable':$('fNature').value):'', cat:$('fCat').value, amount, method:isKid()?'현금':$('fMethod').value, memo:$('fMemo').value.trim()};
   const p=P(); const i=p.tx.findIndex(x=>x.id===t.id); if(i>=0) p.tx[i]=t; else p.tx.push(t);
   S.month = ym(t.date); $('monthSel').value=S.month;
   resetTxForm(); save(); renderTxList(); $('fAmt').focus();
@@ -464,17 +717,18 @@ function renderTxList(){
   if(f) L=L.filter(t=> f==='income'||f==='saving'? t.kind===f : t.kind==='expense'&&t.nature===f);
   if(q) L=L.filter(t=>(t.cat+' '+(t.memo||'')+' '+(t.method||'')).includes(q));
   L.sort((a,b)=>b.date.localeCompare(a.date)||0);
-  $('txTitle').textContent = `${+m.slice(5)}월 거래 내역 (${L.length}건)`;
-  $('txSum').innerHTML = `<span class="tag inc">수입 ${won(s.inc)}</span><span class="tag fix">고정비 ${won(s.fix)}</span><span class="tag var">변동비 ${won(s.vr)}</span><span class="tag sav">저축·투자 ${won(s.sav)}</span><span class="tag">잔액 ${won(s.inc-s.fix-s.vr-s.sav)}</span>`;
+  $('txTitle').textContent = `${+m.slice(5)}월 ${isKid()?'용돈 기록':'거래 내역'} (${L.length}건)`;
+  $('txFilter').innerHTML = (isKid()?[['','전체'],['income','받은 돈'],['variable','쓴 돈']]:[['','전체'],['income','수입'],['fixed','고정비'],['variable','변동비'],['saving','저축·투자']]).map(([v,l])=>`<option value="${v}" ${v===f?'selected':''}>${l}</option>`).join('');
+  $('txSum').innerHTML = isKid()? `<span class="tag inc">받은 돈 ${won(s.inc)}</span><span class="tag var">쓴 돈 ${won(s.vr)}</span><span class="tag">남은 돈 ${won(s.inc-s.vr)}</span>` : `<span class="tag inc">수입 ${won(s.inc)}</span><span class="tag fix">고정비 ${won(s.fix)}</span><span class="tag var">변동비 ${won(s.vr)}</span><span class="tag sav">저축·투자 ${won(s.sav)}</span><span class="tag">잔액 ${won(s.inc-s.fix-s.vr-s.sav)}</span>`;
   // 날짜별 그룹
   let html='<tr><th>날짜</th><th>구분</th><th>분류</th><th>메모</th><th>결제</th><th class="num">금액</th><th></th></tr>', last='';
   const dow='일월화수목금토';
   L.forEach(t=>{
     if(t.date!==last){ last=t.date; const ds=L.filter(x=>x.date===t.date&&x.kind==='expense').reduce((a,x)=>a+x.amount,0);
       html+=`<tr style="background:#f9fafb"><td colspan="5"><b>${+t.date.slice(5,7)}/${+t.date.slice(8)} (${dow[parseD(t.date).getDay()]})</b></td><td class="num muted">지출 ${won(ds)}</td><td></td></tr>`; }
-    const tag = t.kind==='income'?'<span class="tag inc">수입</span>':t.kind==='saving'?'<span class="tag sav">저축</span>':`<span class="tag ${t.nature==='fixed'?'fix':'var'}">${NATURE_LABEL[t.nature]}</span>`;
+    const tag = t.kind==='income'?'<span class="tag inc">수입</span>':t.kind==='saving'?'<span class="tag sav">저축</span>':`<span class="tag ${t.nature==='fixed'?'fix':'var'}">${isKid()?'쓴 돈':NATURE_LABEL[t.nature]}</span>`;
     html+=`<tr><td class="muted">${t.date.slice(8)}일</td><td>${tag}</td><td>${esc(t.cat)}</td><td>${esc(t.memo||'')}</td><td class="muted">${esc(t.method||'')}</td><td class="num ${t.kind==='income'?'inc':t.kind==='saving'?'sav':'exp'}">${won(t.amount)}</td>
-      <td class="num"><button class="btn sub sm" onclick="editTx('${t.id}')">수정</button> <button class="btn sub sm" onclick="delTx('${t.id}')">삭제</button></td></tr>`;
+      <td class="num">${VIEW.readOnly?'':`<button class="btn sub sm" onclick="editTx('${t.id}')">수정</button> <button class="btn sub sm" onclick="delTx('${t.id}')">삭제</button>`}</td></tr>`;
   });
   if(!L.length) html+='<tr><td colspan="7" class="muted" style="padding:20px;text-align:center">이 달의 기록이 없습니다. 위에서 첫 기록을 해보세요!</td></tr>';
   $('txTable').innerHTML=html;
@@ -741,13 +995,13 @@ function renderAnalysis(){
     <div class="grid g2" style="margin-top:14px">
       <div class="card"><h3>연도별 비교</h3>${barChart(years.map(y=>y+'년'),[{name:'수입',color:'var(--inc)',data:ys.map(x=>x.inc)},{name:'고정비',color:'var(--fix)',data:ys.map(x=>x.fix)},{name:'변동비',color:'var(--var)',data:ys.map(x=>x.vr)},{name:'저축',color:'var(--sav)',data:ys.map(x=>x.sav)}])}</div>
       <div class="card"><h3>${cur.y}년 지출 TOP 분류</h3>${donut(catBreakdown(cur.L,'expense'))}</div></div>
-    <div class="card" style="margin-top:14px"><h3>연말정산·세금 참고 (${cur.y}년)</h3><table>
+    ${isKid()?'':`<div class="card" style="margin-top:14px"><h3>연말정산·세금 참고 (${cur.y}년)</h3><table>
       <tr><td>신용카드 사용액</td><td class="num">${won(cur.L.filter(x=>x.kind==='expense'&&x.method==='신용카드').reduce((a,x)=>a+x.amount,0))}</td></tr>
       <tr><td>체크카드·현금 사용액 (공제율 높음)</td><td class="num">${won(cur.L.filter(x=>x.kind==='expense'&&['체크카드','현금'].includes(x.method)).reduce((a,x)=>a+x.amount,0))}</td></tr>
       <tr><td>의료비</td><td class="num">${won(cur.L.filter(x=>x.cat.includes('의료')).reduce((a,x)=>a+x.amount,0))}</td></tr>
       <tr><td>교육비</td><td class="num">${won(cur.L.filter(x=>x.cat.includes('교육')).reduce((a,x)=>a+x.amount,0))}</td></tr>
       <tr><td>연금저축·IRP 납입 (세액공제 한도 연 900만원)</td><td class="num">${won(cur.L.filter(x=>x.cat.includes('연금')).reduce((a,x)=>a+x.amount,0))}</td></tr></table>
-      <p class="muted">※ 카드 소득공제는 총급여의 25%를 넘게 쓴 금액부터 적용 → 그 이후엔 체크카드·현금이 유리합니다. 세부 기준은 매년 국세청 공지를 확인하세요.</p></div>
+      <p class="muted">※ 카드 소득공제는 총급여의 25%를 넘게 쓴 금액부터 적용 → 그 이후엔 체크카드·현금이 유리합니다. 세부 기준은 매년 국세청 공지를 확인하세요.</p></div>`}
     <div class="card" style="margin-top:14px"><h3>월별 상세표</h3><table><tr><th>월</th><th class="num">수입</th><th class="num">고정비</th><th class="num">변동비</th><th class="num">저축</th><th class="num">저축률</th></tr>
       ${[...Array(12)].map((_,i)=>{const s=monthStats(`${cur.y}-${pad(i+1)}`);return `<tr><td>${i+1}월</td><td class="num inc">${man(s.inc)}</td><td class="num fix">${man(s.fix)}</td><td class="num var">${man(s.vr)}</td><td class="num sav">${man(s.sav)}</td><td class="num">${pct(s.sav,s.inc)}%</td></tr>`;}).join('')}</table></div>`;
   }
@@ -820,74 +1074,131 @@ function calcCompound(){ const m=num($('cMon').value), y=+$('cYrs').value, r=+$(
   $('cOut').innerHTML = `<div class="tip good">원금 <b>${won(paid)}</b> → <b>${won(v)}</b> (수익 ${won(v-paid)}, 세전). 같은 돈을 10년 일찍 시작하면 <b>${won(window._fv(0,m,n+120,r))}</b>이 됩니다. ⏰ 시작이 가장 중요합니다!</div>`; }
 
 /* =========================================================
-   화면: 설정 · 백업 · 가족(자녀) 관리
+   화면: 🤫 내 비상금 (대시보드·분석·CSV 어디에도 포함되지 않음)
+   ========================================================= */
+function renderStash(){
+  const L=[...(SES.data.stash||[])].sort((a,b)=>b.date.localeCompare(a.date));
+  const bal=L.reduce((a,x)=>a+(x.type==='in'?x.amount:-x.amount),0);
+  const m=S.month, ML=L.filter(x=>ym(x.date)===m);
+  const mi=ML.filter(x=>x.type==='in').reduce((a,x)=>a+x.amount,0), mo=ML.filter(x=>x.type==='out').reduce((a,x)=>a+x.amount,0);
+  $('stash').innerHTML = `
+  <div class="tip">🤫 <b>나만 보는 비상금 장부</b> — 이 내용은 대시보드·분석·예산·순자산·엑셀 내보내기 어디에도 들어가지 않습니다. 내 비밀번호로만 열리고, 배우자·자녀는 볼 수 없습니다.</div>
+  <div class="grid g4" style="margin-top:14px">
+    <div class="card kpi"><div class="lbl">현재 비상금 잔액</div><div class="val sav">${won(bal)}</div></div>
+    <div class="card kpi"><div class="lbl">${+m.slice(5)}월 들어온 돈</div><div class="val inc">${won(mi)}</div></div>
+    <div class="card kpi"><div class="lbl">${+m.slice(5)}월 쓴 돈</div><div class="val exp">${won(mo)}</div></div>
+  </div>
+  <div class="card" style="margin-top:14px"><h3>간단 기록</h3>
+    <div class="form">
+      <label>날짜<input type="date" id="skD" value="${todayStr()}"></label>
+      <label>구분<select id="skT"><option value="in">들어온 돈</option><option value="out">쓴 돈</option></select></label>
+      <label>금액(원)<input id="skA" inputmode="numeric" onblur="fmtInput(this)" ${enterGo('skBtn')}></label>
+      <label style="grid-column:span 2">메모<input id="skM" placeholder="예: 부수입, 선물 구입" ${enterGo('skBtn')}></label>
+      <button class="btn" id="skBtn" onclick="addStash()">기록</button>
+    </div></div>
+  <div class="card" style="margin-top:14px"><h3>전체 내역 (${L.length}건)</h3><div class="scroll"><table>
+    <tr><th>날짜</th><th>구분</th><th>메모</th><th class="num">금액</th><th class="num">잔액</th><th></th></tr>
+    ${(()=>{ let run=bal; return L.map(x=>{ const r=`<tr><td class="muted">${x.date}</td><td>${x.type==='in'?'<span class="tag inc">들어옴</span>':'<span class="tag fix">씀</span>'}</td><td>${esc(x.memo||'')}</td><td class="num ${x.type==='in'?'inc':'exp'}">${x.type==='in'?'+':'-'}${won(x.amount)}</td><td class="num muted">${won(run)}</td><td class="num"><button class="btn sub sm" onclick="delStash('${x.id}')">삭제</button></td></tr>`; run-= x.type==='in'?x.amount:-x.amount; return r; }).join(''); })()||'<tr><td colspan="6" class="muted">아직 기록이 없습니다.</td></tr>'}
+  </table></div></div>`;
+}
+function addStash(){ const a=num($('skA').value); if(!a) return alert('금액을 입력하세요');
+  SES.data.stash=SES.data.stash||[]; SES.data.stash.push({id:uid(),date:$('skD').value||todayStr(),type:$('skT').value,amount:a,memo:$('skM').value.trim()}); save(); renderStash(); }
+function delStash(id){ if(!confirm('삭제할까요?')) return; SES.data.stash=SES.data.stash.filter(x=>x.id!==id); save(); renderStash(); }
+
+/* =========================================================
+   화면: 설정 · 계정 · 가족 · 백업
    ========================================================= */
 function renderSettings(){
-  const p=P(); const lb=DB.lastBackup? new Date(DB.lastBackup).toLocaleString('ko-KR'):'아직 없음';
+  const me=SES.acc, p=P(), isParent=me.role==='parent'; const lb=DB.lastBackup? new Date(DB.lastBackup).toLocaleString('ko-KR'):'아직 없음';
+  const myCard = `<div class="card"><h3>🔑 내 계정</h3>
+    <p>${esc(me.name)} <span class="muted">(아이디: ${esc(me.username)} · ${isParent?'부모':'자녀'})</span></p>
+    <div class="form"><label>현재 비밀번호<input type="password" id="cpO"></label><label>새 비밀번호<input type="password" id="cpN"></label><label>새 비밀번호 확인<input type="password" id="cpN2"></label>
+    <button class="btn" onclick="busy(this,changePw)">비밀번호 변경</button></div>
+    ${isParent?`<div class="row" style="margin-top:10px"><button class="btn sub sm" onclick="busy(this,newRecovery)">복구 코드 새로 받기</button><span class="muted">복구 코드를 잃어버렸다면 새로 받아 적어두세요.</span></div>`:''}</div>`;
+  if(!isParent){ $('settings').innerHTML = `<div class="grid g2">${myCard}<div class="card"><h3>📌 알아두기</h3><ul style="line-height:1.9;margin:0"><li>내 용돈기입장은 <b>나와 엄마·아빠만</b> 볼 수 있어요.</li><li>비밀번호를 잊어버리면 엄마·아빠에게 초기화를 부탁하세요.</li><li>다 쓰면 꼭 오른쪽 위 <b>[로그아웃]</b>을 눌러요.</li></ul></div></div>`; return; }
+  const famRows = DB.accounts.map(a=>{
+    let st = a.mustChange?'<span class="tag var">첫 로그인 대기</span>':'<span class="tag sav">사용 중</span>';
+    if(a.role==='kid'){ const con=parents().filter(q=>a.parentWraps?.[q.id]).map(q=>esc(q.name)); const miss=parents().filter(q=>!q.mustChange&&!a.parentWraps?.[q.id]).map(q=>esc(q.name));
+      st += ` <span class="muted">열람: ${con.join(', ')||'-'}${miss.length?` · <b>${miss.join(', ')} 연결 대기</b>`:''}</span>`; }
+    const btns = a.id===me.id? '<span class="muted">나</span>' : a.role==='kid'
+      ? `<button class="btn sub sm" onclick="busy(this,()=>resetKidPw('${a.id}'))">비밀번호 초기화</button> <button class="btn sub sm" onclick="delAccount('${a.id}')">삭제</button>`
+      : (a.mustChange?`<button class="btn sub sm" onclick="delAccount('${a.id}')">삭제</button>`:'<span class="muted">서로 볼 수 없음 🔒</span>');
+    return `<tr><td><b>${esc(a.name)}</b></td><td class="muted">${esc(a.username)}</td><td>${a.role==='parent'?'부모':'자녀'}</td><td>${st}</td><td class="num">${btns}</td></tr>`; }).join('');
   $('settings').innerHTML = `
   <div class="grid g2">
-  <div class="card"><h3>📁 내 컴퓨터에 저장하기 <span class="muted">(가장 중요!)</span></h3>
-    <p>데이터는 기본적으로 <b>이 브라우저 안</b>에 자동 저장됩니다. 브라우저 기록 삭제·PC 교체에 대비해 <b>내 컴퓨터 파일</b>로도 저장하세요.</p>
-    <div class="tip">${fileHandle?`✅ 자동저장 파일 연결됨: <b>${esc(fileHandle.name)}</b> — 입력할 때마다 이 파일에 저장됩니다.`:'⬜ 자동저장 파일이 연결되지 않았습니다.'}<br><span class="muted">마지막 파일 저장: ${lb}</span></div>
-    <div class="row" style="margin-top:10px">
-      <button class="btn" onclick="connectFile()">📁 자동저장 파일 연결 (크롬/엣지)</button>
-      <button class="btn sub" onclick="openFile()">📂 저장 파일 열기</button>
+  <div class="card" style="grid-column:1/-1"><h3>👨‍👩‍👧‍👦 가족 계정 <span class="muted">— ${esc(DB.family)}</span></h3>
+    <table><tr><th>이름</th><th>아이디</th><th>역할</th><th>상태</th><th></th></tr>${famRows}</table>
+    <h3 style="margin-top:16px">+ 가족 계정 만들기</h3>
+    <div class="form">
+      <label>이름<input id="naN" placeholder="예: 엄마, 민준, 서연"></label>
+      <label>아이디 (영문·숫자)<input id="naU" placeholder="예: mom, minjun"></label>
+      <label>임시 비밀번호<input id="naP" placeholder="첫 로그인 때 본인이 바꿉니다"></label>
+      <label>역할<select id="naR"><option value="parent">배우자 (부모)</option><option value="kid" selected>자녀 (용돈기입장)</option></select></label>
+      <button class="btn" id="naBtn" onclick="busy(this,addAccount)">만들기</button>
     </div>
-    <div class="row" style="margin-top:10px">
-      <button class="btn sub" onclick="exportJSON()">💾 백업 파일 다운로드</button>
-      <button class="btn sub" onclick="$('importFile').click()">♻️ 백업 파일로 복원</button>
-      <button class="btn sub" onclick="exportCSV(true)">📊 전체 거래 엑셀(CSV)</button>
-    </div>
-    <p class="muted">💡 추천: 저장 파일을 <b>OneDrive / Google Drive / 네이버 MYBOX 동기화 폴더</b>에 만들면 자동으로 클라우드 백업까지 됩니다.</p>
+    <div class="tip" style="margin-top:10px">🔒 <b>보안 원칙</b> — 부부의 가계부는 각자 비밀번호로 암호화되어 <b>서로 열 수 없습니다.</b> 자녀의 용돈기입장은 <b>자녀 본인과 부모 모두</b> 볼 수 있습니다 (위 [사용자 보기]에서 선택).
+      <br>배우자 계정은 첫 로그인에서 비밀번호를 바꾸는 순간부터 나도 열 수 없게 됩니다. 이후 자녀나 내가 한 번 로그인하면 배우자에게도 자녀 열람 권한이 자동 연결됩니다.</div>
   </div>
-  <div class="card"><h3>👨‍👩‍👧 가족 · 자녀 프로필</h3>
-    <p class="muted">사람마다 따로 가계부를 씁니다. <b>자녀 모드</b>는 용돈기입장용 쉬운 화면과 분류로 바뀝니다.</p>
-    <table>${DB.profiles.map(x=>`<tr><td>${x.id===p.id?'👉 ':''}<b>${esc(x.name)}</b></td><td>${x.mode==='kid'?'<span class="tag sav">자녀(용돈) 모드</span>':'<span class="tag inc">성인 모드</span>'}</td><td class="muted">기록 ${x.tx.length}건</td>
-      <td class="num"><button class="btn sub sm" onclick="renameProfile('${x.id}')">이름변경</button> ${DB.profiles.length>1?`<button class="btn sub sm" onclick="delProfile('${x.id}')">삭제</button>`:''}</td></tr>`).join('')}</table>
-    <div class="row" style="margin-top:10px"><input id="newPName" placeholder="이름 (예: 첫째 민준)"><select id="newPMode"><option value="kid">자녀(용돈) 모드</option><option value="adult">성인 모드</option></select><button class="btn" onclick="addProfile()">추가</button></div>
-    <div class="row" style="margin-top:10px"><button class="btn sub sm" onclick="exportProfile()">현재 프로필만 따로 내보내기 (자녀에게 넘겨줄 때)</button></div>
-  </div>
+  ${myCard}
+  <div class="card"><h3>📁 내 컴퓨터에 저장하기</h3>
+    <div class="tip">${fileHandle?`✅ 자동저장 파일: <b>${esc(fileHandle.name)}</b>`:'⬜ 자동저장 파일이 연결되지 않았습니다.'}<br><span class="muted">마지막 파일 저장: ${lb} · 파일 안의 가계부는 모두 암호화되어 있어 파일을 열어봐도 내용을 볼 수 없습니다.</span></div>
+    <div class="row" style="margin-top:10px"><button class="btn" onclick="connectFile()">📁 자동저장 파일 연결 (크롬/엣지)</button><button class="btn sub" onclick="exportJSON()">💾 백업 다운로드</button></div>
+    <div class="row" style="margin-top:10px"><button class="btn sub" onclick="openFile()">📂 저장 파일 열기</button><button class="btn sub" onclick="$('importFile').click()">♻️ 백업으로 복원</button><button class="btn sub" onclick="exportCSV(true)">📊 내 거래 엑셀(CSV)</button></div>
+    <p class="muted">💡 저장 파일을 OneDrive·구글드라이브·네이버 MYBOX 폴더에 두면 클라우드 백업까지 됩니다.</p></div>
   <div class="card"><h3>🏷️ 나만의 분류 추가</h3>
     <div class="row"><select id="ccGroup"><option value="variable">변동비</option><option value="fixed">고정비</option><option value="income">수입</option><option value="saving">저축·투자</option></select><input id="ccName" placeholder="예: 골프, 아이 학원"><button class="btn" onclick="addCat()">추가</button></div>
-    <p>${Object.entries(p.customCats||{}).flatMap(([g,l])=>l.map(c=>`<span class="tag" style="margin:2px">${esc(c)} <a href="#" onclick="delCat('${g}','${esc(c)}');return false">✕</a></span>`)).join('')||'<span class="muted">추가한 분류 없음</span>'}</p>
-  </div>
-  <div class="card"><h3>🧪 처음 사용 / 초기화</h3>
-    <p class="muted">예시 데이터로 모든 기능을 먼저 둘러보고, 익숙해지면 지우고 시작하세요.</p>
-    <div class="row"><button class="btn sub" onclick="loadSample()">예시 데이터 넣기 (현재 프로필)</button><button class="btn red" onclick="clearProfile()">현재 프로필 데이터 모두 지우기</button></div>
-  </div></div>`;
+    <p>${Object.entries(p.customCats||{}).flatMap(([g,l])=>l.map((c,i)=>`<span class="tag" style="margin:2px">${esc(c)} <a href="#" onclick="delCat('${g}',${i});return false">✕</a></span>`)).join('')||'<span class="muted">추가한 분류 없음</span>'}</p></div>
+  <div class="card"><h3>🧪 처음 사용 / 초기화 (내 가계부만)</h3>
+    <div class="row"><button class="btn sub" onclick="loadSample()">예시 데이터 넣기</button><button class="btn red" onclick="clearProfile()">내 데이터 모두 지우기</button></div></div>
+  </div>`;
 }
-function addProfile(){ const n=$('newPName').value.trim(); if(!n) return alert('이름을 입력하세요'); const np=newProfile(n,$('newPMode').value); DB.profiles.push(np); DB.current=np.id; save(); boot(); go('help'); }
-function renameProfile(id){ const x=DB.profiles.find(p=>p.id===id); const n=prompt('새 이름',x.name); if(n){x.name=n.trim(); save(); boot(); go('settings');} }
-function delProfile(id){ const x=DB.profiles.find(p=>p.id===id); if(prompt(`'${x.name}'의 모든 데이터가 삭제됩니다. 확인하려면 이름을 입력하세요.`)!==x.name) return; DB.profiles=DB.profiles.filter(p=>p.id!==id); DB.current=DB.profiles[0].id; save(); boot(); go('settings'); }
-function switchProfile(id){ DB.current=id; save(); boot(); }
+async function addAccount(){
+  const n=$('naN').value.trim(), u=$('naU').value.trim(), p=$('naP').value, r=$('naR').value;
+  const err=checkNewAccount(n,u,p,r); if(err) return alert(err);
+  const {acc}=await makeAccount({name:n,username:u,role:r,pw:p,mustChange:true});
+  DB.accounts.push(acc); if(r==='kid') SES.kids[acc.id]=newProfile();
+  persist(); boot(); go('settings');
+  alert(`${n} 계정을 만들었습니다.\n아이디: ${u}\n임시 비밀번호: ${p}\n\n첫 로그인 때 본인만의 비밀번호로 바꾸게 됩니다.`);
+}
+async function resetKidPw(id){
+  const k=DB.accounts.find(a=>a.id===id); const kd=await kidDEK(k); if(!kd) return alert('이 자녀 계정의 열쇠가 아직 연결되지 않았습니다.');
+  const p=prompt(`${k.name}의 임시 비밀번호 (4자 이상)`); if(!p) return; if(p.length<4) return alert('4자 이상으로 해주세요.');
+  k.wrapPw=await wrapPw(kd,p); k.mustChange=true; persist(); renderSettings(); alert(`임시 비밀번호: ${p}\n${k.name}이(가) 로그인하면 새 비밀번호로 바꾸게 됩니다.`);
+}
+function delAccount(id){ const a=DB.accounts.find(x=>x.id===id);
+  if(prompt(`'${a.name}' 계정과 모든 기록이 영구 삭제됩니다.\n확인하려면 이름(${a.name})을 입력하세요.`)!==a.name) return;
+  DB.accounts=DB.accounts.filter(x=>x.id!==id); kids().forEach(k=>{ if(k.parentWraps) delete k.parentWraps[id]; }); delete SES.kids[id]; persist(); boot(); go('settings'); }
+async function changePw(){
+  const o=$('cpO').value, n=$('cpN').value; const me=SES.acc;
+  try{ await unwrapPw(me.wrapPw,o); }catch(e){ return alert('현재 비밀번호가 맞지 않습니다.'); }
+  const err=checkPw(n,me.role)||(n!==$('cpN2').value?'새 비밀번호 확인이 일치하지 않습니다.':''); if(err) return alert(err);
+  me.wrapPw=await wrapPw(SES.dek,n); persist(); renderSettings(); alert('비밀번호를 바꿨습니다.');
+}
+async function newRecovery(){ const code=genCode(); SES.acc.wrapRec=await wrapPw(SES.dek,normCode(code)); persist();
+  alert(`새 복구 코드 (이전 코드는 더 이상 쓸 수 없습니다):\n\n${code}\n\n종이에 적어 안전하게 보관하세요.`); }
 function addCat(){ const g=$('ccGroup').value, n=$('ccName').value.trim(); if(!n) return; const p=P(); p.customCats=p.customCats||{income:[],saving:[],fixed:[],variable:[]}; if(!cats(g).includes(n)) p.customCats[g].push(n); save(); renderSettings(); setKind(S.kind); }
-function delCat(g,n){ const p=P(); p.customCats[g]=p.customCats[g].filter(c=>c!==n); save(); renderSettings(); setKind(S.kind); }
-function clearProfile(){ if(prompt('정말 모두 지우려면 "삭제" 라고 입력하세요')!=='삭제') return; const p=P(); Object.assign(p,{tx:[],recurring:[],debts:[],assets:[],budgets:{},goals:[],snapshots:{},genKeys:[]}); save(); boot(); }
+function delCat(g,i){ const p=P(); p.customCats[g].splice(i,1); save(); renderSettings(); setKind(S.kind); }
+function clearProfile(){ if(prompt('정말 내 가계부를 모두 지우려면 "삭제" 라고 입력하세요')!=='삭제') return; const keep={plan:SES.data.plan,stash:SES.data.stash}; Object.keys(SES.data).forEach(k=>delete SES.data[k]); Object.assign(SES.data,newProfile(),keep); save(); boot(); }
 function download(name, text, type){ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([text],{type})); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000); }
-function exportJSON(){ DB.lastBackup=new Date().toISOString(); save(); download(`가계부_백업_${todayStr()}.json`, JSON.stringify(DB,null,1),'application/json'); }
-function exportProfile(){ const p=P(); download(`${p.name}_가계부_${todayStr()}.json`, JSON.stringify({version:1,profiles:[p],current:p.id},null,1),'application/json'); }
+async function exportJSON(){ await saveChain; DB.lastBackup=new Date().toISOString(); persist(); download(`가족가계부_백업_${todayStr()}.json`, JSON.stringify(DB),'application/json'); }
 function exportCSV(all){
   const L = P().tx.filter(t=>all||ym(t.date)===S.month).sort((a,b)=>a.date.localeCompare(b.date));
   const rows=[['날짜','구분','고정/변동','분류','금액','결제수단','메모'],...L.map(t=>[t.date,KIND_LABEL[t.kind],t.nature?NATURE_LABEL[t.nature]:'',t.cat,t.kind==='income'?t.amount:-t.amount,t.method||'',t.memo||''])];
-  download(`가계부_${P().name}_${all?'전체':S.month}.csv`, '\uFEFF'+rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\r\n'),'text/csv');
+  download(`가계부_${VIEW.acc.name}_${all?'전체':S.month}.csv`, '\uFEFF'+rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\r\n'),'text/csv');
 }
 function importJSON(file){
-  const r=new FileReader(); r.onload=()=>{ try{ const d=JSON.parse(r.result); if(!d.profiles) throw 0;
-    const mode = DB.profiles.some(p=>p.tx.length) ? (confirm('[확인] = 프로필 추가로 합치기\n[취소] = 전체를 백업 내용으로 덮어쓰기')?'merge':'replace') : 'replace';
-    if(mode==='merge'){ d.profiles.forEach(np=>{ const i=DB.profiles.findIndex(p=>p.id===np.id); if(i>=0) DB.profiles[i]=np; else DB.profiles.push(np); }); }
-    else DB=d;
-    save(); boot(); alert('복원 완료!'); }catch(e){ alert('올바른 백업 파일이 아닙니다.'); } }; r.readAsText(file);
+  const r=new FileReader(); r.onload=async()=>{ try{ const d=JSON.parse(r.result); if(!Array.isArray(d.accounts)) throw 0;
+    if(DB.accounts.length && !confirm('백업 파일 내용으로 가족 전체 데이터를 되돌립니다. (현재 내용은 사라집니다) 계속할까요?')) return;
+    if(SES) await saveChain; DB=d; localStorage.setItem(KEY,JSON.stringify(DB)); alert('복원 완료! 다시 로그인하세요.'); logout(true); }catch(e){ alert('가족 가계부 백업 파일이 아닙니다.'); } }; r.readAsText(file);
 }
 function loadSample(){
-  const p=P(); if(p.tx.length && !confirm('기존 데이터에 예시 데이터가 추가됩니다. 계속할까요?')) return;
+  if(VIEW.readOnly) return; const p=P(); if(p.tx.length && !confirm('기존 데이터에 예시 데이터가 추가됩니다. 계속할까요?')) return;
   const rnd=(a,b)=>Math.round((a+Math.random()*(b-a))/100)*100; const base=todayStr().slice(0,7);
   if(isKid()){
     for(let k=3;k>=0;k--){ const m=addMonths(base,-k), n=k?daysInMonth(m):new Date().getDate();
       p.tx.push({id:uid(),date:`${m}-01`,kind:'income',nature:'',cat:'용돈',amount:40000,method:'현금',memo:'엄마 용돈'});
-      p.tx.push({id:uid(),date:`${m}-02`,kind:'saving',nature:'',cat:'저금통',amount:10000,method:'현금',memo:'먼저 저금!'});
+      if(n>=15) p.tx.push({id:uid(),date:`${m}-15`,kind:'income',nature:'',cat:'심부름/집안일',amount:5000,method:'현금',memo:'설거지'});
       for(let d=3;d<=n;d+=3) p.tx.push({id:uid(),date:`${m}-${pad(d)}`,kind:'expense',nature:'variable',cat:['간식','학용품','친구들과','책'][d%4],amount:rnd(1000,4000),method:'현금',memo:''}); }
-    p.goals.push({id:uid(),name:'자전거 사기',target:150000,current:40000,date:addMonths(base,6)+'-01'});
-    p.budgets={'간식':15000,'학용품':8000,'친구들과':10000};
   } else {
     p.recurring.push(
       {id:uid(),name:'월급',kind:'income',cat:'급여',amount:3800000,day:10,start:addMonths(base,-5)+'-01',active:true},
@@ -922,12 +1233,11 @@ function renderHelp(){
   $('help').innerHTML = `<div class="card">
   <h2 style="margin-top:0">❓ ${isKid()?'용돈기입장 사용법':'사용법 한눈에 보기'}</h2>
   ${isKid()?`<ol>
-   <li><b>용돈을 받으면</b> ✏️ 용돈기입장 → [수입] → 금액 쓰고 [기록하기]</li>
-   <li><b>돈을 쓰면</b> [지출] → 무엇을 샀는지 고르고 금액 쓰기</li>
-   <li><b>저금을 하면</b> [저축·투자] 를 눌러 기록 — 용돈 받으면 <b>먼저 저금</b>하는 게 부자 습관!</li>
-   <li>🚩 저축 목표에 갖고 싶은 것을 등록하면 매주 얼마씩 모아야 하는지 알려줘요.</li>
-   <li>일주일에 한 번 📊 내 용돈 화면을 부모님과 같이 보며 이야기해요.</li></ol>
-   <div class="tip">👨‍👩‍👧 <b>부모님 가이드</b>: ① 용돈은 정해진 날 정해진 금액으로 ② “저축 → 나눔 → 쓰기” 순서 습관 ③ 아이가 정한 목표를 달성하면 부모가 소액 ‘이자’를 주면 복리 개념을 체감합니다 ④ 초등 고학년부터는 아이가 직접 입력하게 하세요.</div>`
+   <li><b>용돈을 받으면</b> ✏️ 용돈기입장 → [수입] → 무엇으로 받았는지 고르고 금액 쓰고 [기록하기]</li>
+   <li><b>돈을 쓰면</b> [지출] → 무엇을 샀는지 고르고 금액 쓰기 (메모에 산 물건을 적으면 더 좋아요)</li>
+   <li>📊 <b>내 용돈</b>에서 이번 달 받은 돈·쓴 돈·남은 돈을 확인해요.</li>
+   <li>다 쓰면 오른쪽 위 <b>[로그아웃]</b>! 내 기록은 나와 엄마·아빠만 볼 수 있어요.</li></ol>
+   <div class="tip">👨‍👩‍👧 <b>부모님 가이드</b>: ① 용돈은 정해진 날 정해진 금액으로 ② 일주일에 한 번 아이와 같이 [내 용돈] 화면을 보며 칭찬 위주로 대화 ③ 중학생은 한 달 단위, 초등학생은 일주일 단위로 용돈을 주면 계획하는 힘이 길러집니다 ④ 남은 돈을 모으는 습관이 생기면 부모가 소액 ‘이자’를 더해 주세요.</div>`
   :`<h2>1단계 · 처음 30분 세팅</h2><ol>
     <li><b>⚙️ 설정·백업 → [자동저장 파일 연결]</b> : 내 컴퓨터(가급적 클라우드 동기화 폴더)에 데이터 파일을 하나 만듭니다.</li>
     <li><b>🏦 자산</b> : 통장·적금·투자·연금·보증금 잔액을 등록합니다.</li>
@@ -943,7 +1253,7 @@ function renderHelp(){
     <li><b>변동비</b> = 내 선택에 따라 달라지는 돈 (식비·외식·쇼핑) → 예산으로 관리</li>
     <li><b>저축·투자</b>는 지출이 아니라 ‘내 돈의 이동’이므로 따로 구분합니다</li>
     <li><b>저축률</b> = 저축 ÷ 수입 (20% 이상 목표) · <b>순자산</b> = 자산 − 부채 (매달 늘어나는지가 핵심)</li></ul>`}
-   <h2>데이터 안전</h2><ul><li>모든 데이터는 <b>내 컴퓨터에만</b> 저장되며 인터넷으로 전송되지 않습니다.</li><li>같은 컴퓨터·같은 브라우저로 열어야 자동 저장된 데이터가 보입니다. 다른 PC에서는 [저장 파일 열기]로 불러오세요.</li></ul>
+   <h2>데이터 안전</h2><ul><li>모든 데이터는 <b>내 컴퓨터에만</b> 저장되며 인터넷으로 전송되지 않습니다.</li><li>가족 각자의 가계부는 <b>본인 비밀번호로 암호화</b>되어 있어 부부끼리도 서로 열 수 없습니다. 자녀 기록은 부모가 볼 수 있습니다.</li><li>10분 동안 아무것도 안 하면 자동으로 로그아웃됩니다.</li><li>같은 컴퓨터·같은 브라우저로 열어야 자동 저장된 데이터가 보입니다. 다른 PC에서는 로그인 화면의 [가족 파일 열기]로 불러오세요.</li></ul>
   </div>`;
 }
 
@@ -951,22 +1261,28 @@ function renderHelp(){
    부팅 · 내비게이션
    ========================================================= */
 function go(tab){ S.tab=tab; render(); window.scrollTo(0,0); }
+function tabsNow(){ if(VIEW.readOnly) return TABS_VIEWKID; return isKid()?TABS_KID:TABS_ADULT; }
 function render(){
-  const tabs = isKid()?TABS_KID:TABS_ADULT; if(!tabs.some(t=>t[0]===S.tab)) S.tab='dash';
+  const tabs = tabsNow(); if(!tabs.some(t=>t[0]===S.tab)) S.tab='dash';
   $('nav').innerHTML = tabs.map(([k,l])=>`<button class="${S.tab===k?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
   document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===S.tab));
-  const R={dash:renderDash,tx:renderTxList,fixed:renderFixed,budget:renderBudget,debt:renderDebt,asset:renderAsset,goal:renderGoal,analysis:renderAnalysis,roadmap:renderRoadmap,settings:renderSettings,help:renderHelp}[S.tab];
+  $('viewNote').style.display = VIEW.readOnly?'block':'none';
+  $('viewNote').innerHTML = VIEW.readOnly? `👀 <b>${esc(VIEW.acc.name)}</b>의 용돈기입장을 보고 있습니다 (읽기 전용). <a href="#" onclick="switchView(SES.acc.id);return false">내 가계부로 돌아가기</a>`:'';
+  $('txFormCard').style.display = VIEW.readOnly?'none':'block';
+  const R={dash:isKid()?renderKidDash:renderDash,tx:renderTxList,fixed:renderFixed,budget:renderBudget,debt:renderDebt,asset:renderAsset,goal:renderGoal,analysis:renderAnalysis,roadmap:renderRoadmap,stash:renderStash,settings:renderSettings,help:renderHelp}[S.tab];
   R&&R();
 }
 function boot(){
-  if(!DB.profiles.some(p=>p.id===DB.current)) DB.current=DB.profiles[0].id;
-  $('profileSel').innerHTML = DB.profiles.map(p=>`<option value="${p.id}" ${p.id===DB.current?'selected':''}>${esc(p.name)}${p.mode==='kid'?' (용돈)':''}</option>`).join('');
+  $('famTitle').textContent = '💰 '+(DB.family||'우리 가족')+' 재무 로드맵';
+  $('who').textContent = `👤 ${SES.acc.name}`;
+  const opts = SES.acc.role==='parent'? [[SES.acc.id,'내 가계부'],...kids().map(k=>[k.id,`${k.name}의 용돈기입장`])] : [];
+  $('viewWrap').style.display = opts.length>1?'flex':'none';
+  $('viewSel').innerHTML = opts.map(([id,l])=>`<option value="${id}" ${id===VIEW.acc.id?'selected':''}>${esc(l)}</option>`).join('');
   $('monthSel').value=S.month;
-  if(runRecurring()|snapshot()) save();
+  if(!VIEW.readOnly && (runRecurring()|snapshot())) save();
   setKind('expense'); resetTxForm(); render();
-  // 백업 알림
   const days = DB.lastBackup? (Date.now()-new Date(DB.lastBackup))/864e5 : 999;
-  if(!fileHandle && days>7 && DB.profiles.some(p=>p.tx.length>10) && $('banner').style.display!=='block')
+  if(!fileHandle && days>7 && SES.acc.role==='parent' && SES.data.tx.length>10 && $('banner').style.display!=='block')
     showBanner(`💾 마지막 백업 후 ${days>900?'한 번도 백업하지 않았습니다':Math.floor(days)+'일이 지났습니다'}. <button class="btn sm" onclick="exportJSON();hideBanner()">지금 백업</button> <button class="btn sub sm" onclick="go('settings');hideBanner()">자동저장 설정</button>`);
 }
 // 이벤트
@@ -977,7 +1293,8 @@ $('fAmt').addEventListener('blur',e=>fmtInput(e.target));
 const imp=document.createElement('input'); imp.type='file'; imp.accept='.json'; imp.id='importFile'; imp.style.display='none'; imp.onchange=e=>{ if(e.target.files[0]) importJSON(e.target.files[0]); e.target.value=''; }; document.body.appendChild(imp);
 
 load();
-restoreFileHandle().then(()=>{ boot(); if(!P().tx.length && DB.profiles.length===1) go('help'); });
+if(!window.crypto || !crypto.subtle){ document.body.innerHTML='<div style="padding:40px;font-size:18px">이 브라우저에서는 암호화 기능을 쓸 수 없습니다. 크롬 또는 엣지 최신 버전으로 열어주세요.</div>'; }
+else restoreFileHandle().then(showLogin);
 </script>
 </body>
 </html>
