@@ -257,6 +257,7 @@ const findUser = u => DB.accounts.find(a=>a.username.toLowerCase()===String(u).t
 function checkNewAccount(name, username, pw, role){
   if(!name) return '이름을 입력하세요.';
   if(!/^[A-Za-z0-9_]{3,20}$/.test(username)) return '아이디는 영문·숫자 3~20자로 만들어 주세요.';
+  if(username.toLowerCase()===ADMIN_ID) return "'admin'은 관리자 전용 아이디입니다.";
   if(findUser(username)) return '이미 있는 아이디입니다.';
   return checkPw(pw, role);
 }
@@ -309,7 +310,7 @@ async function connectFile(){
   if(!window.showSaveFilePicker){ alert('이 브라우저는 파일 자동저장을 지원하지 않습니다.\n크롬(Chrome) 또는 엣지(Edge)에서 열어주세요.\n대신 [백업 다운로드] 버튼으로 주기적으로 저장하세요.'); return; }
   try{
     fileHandle = await window.showSaveFilePicker({suggestedName:'우리가족_가계부_데이터.json',types:[{description:'가계부 데이터',accept:{'application/json':['.json']}}]});
-    await idbSet(fileHandle); await writeFile(); renderSettings();
+    await idbSet(fileHandle); await writeFile(); ADMIN?showAdmin():renderSettings();
     alert('연결 완료! 이제 가족 누구든 입력할 때마다 이 파일에 (암호화된 상태로) 자동 저장됩니다.');
   }catch(e){}
 }
@@ -346,8 +347,9 @@ async function busy(btn, fn){ btn.disabled=true; const t=btn.textContent; btn.te
 const enterGo = id => `onkeydown="if(event.key==='Enter')document.getElementById('${id}').click()"`;
 
 function showLogin(){
-  if(!DB.accounts.length) return showSetup();
+  ADMIN=false;
   authCard(`<h2>💰 ${esc(DB.family||'우리 가족')} 재무 로드맵</h2><p class="muted">각자의 아이디로 로그인하세요.</p>
+   ${DB.accounts.length?'':'<div class="tip">👋 처음 사용하시나요? <b>관리자 아이디(admin)</b>로 로그인해서 아빠·엄마·아들·딸 아이디를 먼저 만드세요.</div>'}
    <label>아이디<input id="lgU" autocomplete="username"></label>
    <label>비밀번호<input id="lgP" type="password" autocomplete="current-password" ${enterGo('lgBtn')}></label>
    <div class="tip warn" id="authMsg" style="display:none"></div>
@@ -355,37 +357,86 @@ function showLogin(){
    <div class="row between" style="margin-top:6px"><a href="#" onclick="showRecover();return false">비밀번호를 잊었어요</a><a href="#" onclick="openFile();return false">📂 다른 컴퓨터의 가족 파일 열기</a></div>
    <p class="muted" style="font-size:12px">🔒 가족 각자의 가계부는 본인 비밀번호로 암호화되어 저장됩니다. 부부끼리는 서로 볼 수 없고, 자녀의 용돈기입장은 부모가 볼 수 있습니다.</p>`);
 }
-function showSetup(){
+/* =========================================================
+   관리자 모드 (admin)
+   - 계정 만들기 · 삭제 · 가족 관계(아빠/엄마/아들/딸) 지정만 가능
+   - 관리자에게는 어떤 가계부의 열쇠도 없으므로 누구의 기록도 볼 수 없음
+   ========================================================= */
+const ADMIN_ID='admin', ADMIN_DEFAULT_PW='A24769';
+let ADMIN=false;
+async function pwHash(pw, salt){ const base=await crypto.subtle.importKey('raw',TE.encode(pw),'PBKDF2',false,['deriveBits']);
+  return b64(await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:210000,hash:'SHA-256'},base,256)); }
+async function setAdminPw(pw){ const salt=rand(16); DB.admin={username:ADMIN_ID, salt:b64(salt), hash:await pwHash(pw,salt)}; }
+async function ensureAdmin(){ if(!DB.admin){ await setAdminPw(ADMIN_DEFAULT_PW); localStorage.setItem(KEY, JSON.stringify(DB)); } }
+async function checkAdminPw(pw){ return (await pwHash(pw, unb64(DB.admin.salt)))===DB.admin.hash; }
+
+function showSetup(){ showLogin(); }
+function showAdmin(){
+  ADMIN=true; $('app').style.display='none';
+  const a=$('auth'); a.style.display='flex';
+  const rows = DB.accounts.map(x=>`<tr><td>${relIcon(x)} <b>${esc(x.name)}</b></td><td class="muted">${esc(x.username)}</td>
+    <td><select onchange="adminSetRelation('${x.id}',this.value)">${Object.entries(REL).map(([k,v])=>`<option value="${k}" ${relOf(x)===k?'selected':''} ${v[1]!==x.role?'disabled':''}>${v[2]} ${v[0]}</option>`).join('')}</select></td>
+    <td>${x.mustChange?'<span class="tag var">첫 로그인 대기</span>':'<span class="tag sav">사용 중</span>'}</td>
+    <td class="num"><button class="btn red sm" onclick="adminDelete('${x.id}')">아이디 삭제</button></td></tr>`).join('');
   let old=null; try{ old=JSON.parse(localStorage.getItem(OLD_KEY)); }catch(e){}
   const hasOld = old && old.profiles && old.profiles.some(p=>p.tx&&p.tx.length);
-  authCard(`<h2>👋 처음 오셨네요! 가족 가계부 만들기</h2>
-   <p class="muted">먼저 <b>관리자(아빠 또는 엄마)</b> 계정을 만듭니다. 나머지 가족 계정은 로그인 후 [⚙️ 계정·가족] 메뉴에서 만듭니다.</p>
-   <label>가족 이름<input id="suF" placeholder="예: 행복한 우리집"></label>
-   <label>나는<select id="suR"><option value="dad">아빠</option><option value="mom">엄마</option></select></label>
-   <label>내 이름<input id="suN" placeholder="예: 홍길동"></label>
-   <label>아이디 (영문·숫자)<input id="suU" placeholder="예: dad"></label>
-   <label>비밀번호 (6자 이상)<input id="suP" type="password"></label>
-   <label>비밀번호 확인<input id="suP2" type="password" ${enterGo('suBtn')}></label>
-   ${hasOld?`<label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="suOld" checked> 이전 버전 가계부 기록(${old.profiles[0].tx.length}건)을 내 계정으로 가져오기</label>`:''}
+  a.innerHTML = `<div class="card authbox" style="max-width:920px">
+   <div class="row between"><h2>🛠️ 관리자 모드</h2><button class="btn sub sm" onclick="adminLogout()">로그아웃</button></div>
+   <div class="tip">🔒 관리자는 <b>아이디·비밀번호 생성, 아이디 삭제, 가족 관계 지정</b>만 할 수 있습니다. 관리자에게는 어떤 가계부의 열쇠도 없어서 <b>누구의 가계부도 볼 수 없습니다.</b></div>
+   <label>가족 이름<div class="row"><input id="adF" value="${esc(DB.family||'')}" placeholder="예: 행복한 우리집" style="flex:1"><button class="btn sub sm" onclick="adminSetFamily()">저장</button></div></label>
+   <h3 style="margin:8px 0 0">👨‍👩‍👧‍👦 가족 아이디 (${DB.accounts.length}개)</h3>
+   <table><tr><th>이름</th><th>아이디</th><th>가족 관계</th><th>상태</th><th></th></tr>${rows||'<tr><td colspan="5" class="muted">아직 아이디가 없습니다. 아래에서 아빠·엄마·아들·딸 아이디를 만드세요.</td></tr>'}</table>
+   <h3 style="margin:8px 0 0">+ 아이디 만들기</h3>
+   <div class="form">
+     <label>이름<input id="naN" placeholder="예: 홍길동, 민준"></label>
+     <label>아이디 (영문·숫자)<input id="naU" placeholder="예: dad, mom, minjun"></label>
+     <label>임시 비밀번호<input id="naP" placeholder="첫 로그인 때 본인이 바꿈"></label>
+     <label>가족 관계<select id="naR"><option value="dad">👨 아빠</option><option value="mom">👩 엄마</option><option value="son">👦 아들</option><option value="daughter">👧 딸</option></select></label>
+     <button class="btn" id="naBtn" onclick="busy(this,adminAdd)">만들기</button>
+   </div>
+   ${hasOld?`<label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="naOld"> 이전 버전 가계부 기록(${old.profiles[0].tx.length}건)을 지금 만드는 아이디로 옮기기 (아빠/엄마만)</label>`:''}
+   <p class="muted">👉 만든 아이디와 임시 비밀번호를 가족에게 알려주세요. 각자 첫 로그인 때 자기만의 비밀번호로 바꾸며, 그 순간부터 관리자도 알 수 없습니다.<br>
+   👉 아이디를 삭제하면 그 사람의 기록도 함께 영구 삭제됩니다. 비밀번호를 잊은 자녀는 엄마·아빠가 [⚙️ 계정·가족] 메뉴에서 초기화할 수 있습니다.</p>
+   <div class="grid g2">
+    <div><h3 style="margin:8px 0">🔑 관리자 비밀번호 변경</h3>
+     <div class="form"><label>현재<input type="password" id="apO"></label><label>새 비밀번호<input type="password" id="apN"></label><label>확인<input type="password" id="apN2"></label><button class="btn sub" onclick="busy(this,adminChangePw)">변경</button></div></div>
+    <div><h3 style="margin:8px 0">📁 저장 · 백업 (내용은 암호화 상태)</h3>
+     <div class="row"><button class="btn sub sm" onclick="connectFile()">📁 자동저장 파일 연결</button><button class="btn sub sm" onclick="exportJSON()">💾 백업 다운로드</button><button class="btn sub sm" onclick="$('importFile').click()">♻️ 백업으로 복원</button></div>
+     <p class="muted">${fileHandle?`✅ 연결된 파일: ${esc(fileHandle.name)}`:'자동저장 파일이 연결되지 않았습니다.'}</p></div>
+   </div>
    <div class="tip warn" id="authMsg" style="display:none"></div>
-   <button class="btn" id="suBtn" onclick="busy(this,doSetup)">시작하기</button>
-   <a href="#" onclick="openFile();return false">📂 이미 만든 가족 파일이 있어요 (열기)</a>`);
+  </div>`;
 }
-async function doSetup(){
-  const f=$('suF').value.trim(), n=$('suN').value.trim(), u=$('suU').value.trim(), p=$('suP').value;
-  const err = checkNewAccount(n,u,p,'parent') || (p!==$('suP2').value?'비밀번호 확인이 일치하지 않습니다.':''); if(err) return authMsg(err);
-  let data=newProfile();
-  if($('suOld')?.checked){ const old=JSON.parse(localStorage.getItem(OLD_KEY)); data={...newProfile(), ...old.profiles[0]}; delete data.id; delete data.name; delete data.mode; data.stash=[]; }
-  DB.family=f||'우리 가족';
-  const {acc,dek,priv} = await makeAccount({name:n,username:u,role:'parent',relation:$('suR').value,pw:p,data});
-  DB.accounts.push(acc);
-  const code = genCode(); acc.wrapRec = await wrapPw(dek, normCode(code));
-  if($('suOld')?.checked) localStorage.removeItem(OLD_KEY); // 암호화 안 된 옛 데이터 삭제
-  persist();
-  showRecoveryCode(code, ()=>startSession(acc,dek,priv));
+async function adminAdd(){
+  const n=$('naN').value.trim(), u=$('naU').value.trim(), p=$('naP').value, rel=$('naR').value, r=REL[rel][1];
+  if(relTaken(rel)) return alert(`이미 '${REL[rel][0]}' 아이디가 있습니다. 아빠·엄마는 하나씩만 만들 수 있습니다.`);
+  const err=checkNewAccount(n,u,p,r); if(err) return alert(err);
+  let data=newProfile(); const useOld = $('naOld')?.checked && r==='parent';
+  if(useOld){ const old=JSON.parse(localStorage.getItem(OLD_KEY)); data={...newProfile(), ...old.profiles[0]}; ['id','name','mode'].forEach(k=>delete data[k]); data.stash=[]; }
+  const {acc}=await makeAccount({name:n,username:u,role:r,relation:rel,pw:p,mustChange:true,data});
+  DB.accounts.push(acc); if(useOld) localStorage.removeItem(OLD_KEY);
+  persist(); showAdmin();
+  alert(`${REL[rel][0]} 아이디를 만들었습니다.\n\n이름: ${n}\n아이디: ${u}\n임시 비밀번호: ${p}\n\n첫 로그인 때 본인만의 비밀번호로 바꾸게 됩니다.`);
 }
+function adminDelete(id){ const a=DB.accounts.find(x=>x.id===id);
+  if(prompt(`'${a.name}'(${a.username}) 아이디와 모든 기록이 영구 삭제됩니다. 되돌릴 수 없습니다.\n확인하려면 아이디(${a.username})를 입력하세요.`)!==a.username) return;
+  DB.accounts=DB.accounts.filter(x=>x.id!==id); kids().forEach(k=>{ if(k.parentWraps) delete k.parentWraps[id]; }); persist(); showAdmin(); }
+function adminSetRelation(id, rel){ const a=DB.accounts.find(x=>x.id===id);
+  if(REL[rel][1]!==a.role){ alert('부모(아빠·엄마)와 자녀(아들·딸) 사이는 바꿀 수 없습니다. 아이디를 삭제하고 새로 만드세요.'); return showAdmin(); }
+  if(relTaken(rel,id)){ alert(`이미 '${REL[rel][0]}' 아이디가 있습니다.`); return showAdmin(); }
+  DB.accounts.forEach(x=>{ if(!x.relation) x.relation=relOf(x); }); a.relation=rel; persist(); showAdmin(); }
+function adminSetFamily(){ DB.family=$('adF').value.trim()||'우리 가족'; persist(); alert('저장했습니다.'); }
+async function adminChangePw(){
+  if(!await checkAdminPw($('apO').value)) return alert('현재 관리자 비밀번호가 맞지 않습니다.');
+  const n=$('apN').value; if(n.length<6) return alert('관리자 비밀번호는 6자 이상이어야 합니다.'); if(n!==$('apN2').value) return alert('새 비밀번호 확인이 일치하지 않습니다.');
+  await setAdminPw(n); persist(); authMsg(''); alert('관리자 비밀번호를 바꿨습니다.');
+}
+function adminLogout(){ ADMIN=false; showLogin(); }
+
 async function doLogin(){
-  const acc=findUser($('lgU').value), pw=$('lgP').value;
+  const u=$('lgU').value.trim(), pw=$('lgP').value;
+  if(u.toLowerCase()===ADMIN_ID){ if(await checkAdminPw(pw)) return showAdmin(); return authMsg('비밀번호가 맞지 않습니다.'); }
+  const acc=findUser(u);
   if(!acc) return authMsg('없는 아이디입니다.');
   let dek; try{ dek=await unwrapPw(acc.wrapPw,pw); }catch(e){ return authMsg('비밀번호가 맞지 않습니다.'); }
   if(acc.mustChange){ pending={acc,dek}; return showFirstChange(); }
@@ -410,6 +461,9 @@ async function doFirstChange(){
     const kp=await makeKeyPair(dek); acc.pub=kp.pub; acc.privEnc=kp.privEnc; priv=kp.priv;
     acc.data=await encData(dek,data);
     kids().forEach(k=>{ if(k.parentWraps) delete k.parentWraps[acc.id]; });
+  } else {
+    // 자녀도 임시 비밀번호를 알던 사람(관리자)이 열 수 없도록 열쇠를 새로 만들고, 부모 열람 열쇠는 로그인 직후 다시 연결
+    const data=await decData(dek,acc.data); dek=await newDEK(); acc.data=await encData(dek,data); acc.parentWraps={};
   }
   acc.wrapPw=await wrapPw(dek,p); acc.mustChange=false; pending=null;
   if(acc.role==='parent'){ const code=genCode(); acc.wrapRec=await wrapPw(dek,normCode(code)); persist(); showRecoveryCode(code,()=>startSession(acc,dek,priv)); }
@@ -465,7 +519,7 @@ async function logout(silent){
 }
 // 10분 동안 아무 조작이 없으면 자동 잠금
 let lastAct=Date.now(); ['mousemove','keydown','click','touchstart'].forEach(e=>addEventListener(e,()=>lastAct=Date.now(),{passive:true}));
-setInterval(()=>{ if(SES && Date.now()-lastAct>10*60*1000){ logout(); } },30000);
+setInterval(()=>{ if((SES||ADMIN) && Date.now()-lastAct>10*60*1000){ logout(); } },30000);
 
 async function switchView(id){
   if(id===SES.acc.id){ VIEW={acc:SES.acc,data:SES.data,readOnly:false}; }
@@ -1129,24 +1183,16 @@ function renderSettings(){
     if(a.role==='kid'){ const con=parents().filter(q=>a.parentWraps?.[q.id]).map(q=>esc(q.name)); const miss=parents().filter(q=>!q.mustChange&&!a.parentWraps?.[q.id]).map(q=>esc(q.name));
       st += ` <span class="muted">열람: ${con.join(', ')||'-'}${miss.length?` · <b>${miss.join(', ')} 연결 대기</b>`:''}</span>`; }
     const btns = a.id===me.id? '<span class="muted">나</span>' : a.role==='kid'
-      ? `<button class="btn sub sm" onclick="busy(this,()=>resetKidPw('${a.id}'))">비밀번호 초기화</button> <button class="btn sub sm" onclick="delAccount('${a.id}')">삭제</button>`
-      : (a.mustChange?`<button class="btn sub sm" onclick="delAccount('${a.id}')">삭제</button>`:'<span class="muted">서로 볼 수 없음 🔒</span>');
-    const relSel = `<select onchange="setRelation('${a.id}',this.value)">${Object.entries(REL).filter(([,v])=>v[1]===a.role).map(([k,v])=>`<option value="${k}" ${relOf(a)===k?'selected':''}>${v[2]} ${v[0]}</option>`).join('')}</select>`;
+      ? `<button class="btn sub sm" onclick="busy(this,()=>resetKidPw('${a.id}'))">비밀번호 초기화</button>`
+      : '<span class="muted">서로 볼 수 없음 🔒</span>';
+    const relSel = `${relIcon(a)} ${relLabel(a)}`;
     return `<tr><td><b>${esc(a.name)}</b></td><td class="muted">${esc(a.username)}</td><td>${relSel}</td><td>${st}</td><td class="num">${btns}</td></tr>`; }).join('');
   $('settings').innerHTML = `
   <div class="grid g2">
   <div class="card" style="grid-column:1/-1"><h3>👨‍👩‍👧‍👦 가족 계정 <span class="muted">— ${esc(DB.family)}</span></h3>
     <table><tr><th>이름</th><th>아이디</th><th>가족 관계</th><th>상태</th><th></th></tr>${famRows}</table>
-    <h3 style="margin-top:16px">+ 가족 계정 만들기</h3>
-    <div class="form">
-      <label>이름<input id="naN" placeholder="예: 엄마, 민준, 서연"></label>
-      <label>아이디 (영문·숫자)<input id="naU" placeholder="예: mom, minjun"></label>
-      <label>임시 비밀번호<input id="naP" placeholder="첫 로그인 때 본인이 바꿉니다"></label>
-      <label>가족 관계<select id="naR"><option value="mom">엄마</option><option value="dad">아빠</option><option value="son" selected>아들 (용돈기입장)</option><option value="daughter">딸 (용돈기입장)</option></select></label>
-      <button class="btn" id="naBtn" onclick="busy(this,addAccount)">만들기</button>
-    </div>
     <div class="tip" style="margin-top:10px">🔒 <b>보안 원칙</b> — 부부의 가계부는 각자 비밀번호로 암호화되어 <b>서로 열 수 없습니다.</b> 자녀의 용돈기입장은 <b>자녀 본인과 부모 모두</b> 볼 수 있습니다 (위 [사용자 보기]에서 선택).
-      <br>배우자 계정은 첫 로그인에서 비밀번호를 바꾸는 순간부터 나도 열 수 없게 됩니다. 이후 자녀나 내가 한 번 로그인하면 배우자에게도 자녀 열람 권한이 자동 연결됩니다.</div>
+      <br>아이디 만들기·삭제와 가족 관계(아빠·엄마·아들·딸) 지정은 <b>관리자(admin) 모드</b>에서만 할 수 있습니다. 새 부모 아이디는 자녀나 다른 부모가 한 번 로그인하면 자녀 열람 권한이 자동 연결됩니다.</div>
   </div>
   ${myCard}
   <div class="card"><h3>📁 내 컴퓨터에 저장하기</h3>
@@ -1161,26 +1207,11 @@ function renderSettings(){
     <div class="row"><button class="btn sub" onclick="loadSample()">예시 데이터 넣기</button><button class="btn red" onclick="clearProfile()">내 데이터 모두 지우기</button></div></div>
   </div>`;
 }
-async function addAccount(){
-  const n=$('naN').value.trim(), u=$('naU').value.trim(), p=$('naP').value, rel=$('naR').value, r=REL[rel][1];
-  if(relTaken(rel)) return alert(`이미 '${REL[rel][0]}' 계정이 있습니다. 아빠·엄마 계정은 하나씩만 만들 수 있습니다.`);
-  const err=checkNewAccount(n,u,p,r); if(err) return alert(err);
-  const {acc}=await makeAccount({name:n,username:u,role:r,relation:rel,pw:p,mustChange:true});
-  DB.accounts.push(acc); if(r==='kid') SES.kids[acc.id]=newProfile();
-  persist(); boot(); go('settings');
-  alert(`${n} 계정을 만들었습니다.\n아이디: ${u}\n임시 비밀번호: ${p}\n\n첫 로그인 때 본인만의 비밀번호로 바꾸게 됩니다.`);
-}
-function setRelation(id, rel){ const a=DB.accounts.find(x=>x.id===id);
-  if(relTaken(rel,id)){ alert(`이미 '${REL[rel][0]}' 계정이 있습니다.`); return renderSettings(); }
-  DB.accounts.forEach(x=>{ if(!x.relation) x.relation=relOf(x); }); a.relation=rel; persist(); boot(); go('settings'); }
 async function resetKidPw(id){
   const k=DB.accounts.find(a=>a.id===id); const kd=await kidDEK(k); if(!kd) return alert('이 자녀 계정의 열쇠가 아직 연결되지 않았습니다.');
   const p=prompt(`${k.name}의 임시 비밀번호 (4자 이상)`); if(!p) return; if(p.length<4) return alert('4자 이상으로 해주세요.');
   k.wrapPw=await wrapPw(kd,p); k.mustChange=true; persist(); renderSettings(); alert(`임시 비밀번호: ${p}\n${k.name}이(가) 로그인하면 새 비밀번호로 바꾸게 됩니다.`);
 }
-function delAccount(id){ const a=DB.accounts.find(x=>x.id===id);
-  if(prompt(`'${a.name}' 계정과 모든 기록이 영구 삭제됩니다.\n확인하려면 이름(${a.name})을 입력하세요.`)!==a.name) return;
-  DB.accounts=DB.accounts.filter(x=>x.id!==id); kids().forEach(k=>{ if(k.parentWraps) delete k.parentWraps[id]; }); delete SES.kids[id]; persist(); boot(); go('settings'); }
 async function changePw(){
   const o=$('cpO').value, n=$('cpN').value; const me=SES.acc;
   try{ await unwrapPw(me.wrapPw,o); }catch(e){ return alert('현재 비밀번호가 맞지 않습니다.'); }
@@ -1307,7 +1338,7 @@ const imp=document.createElement('input'); imp.type='file'; imp.accept='.json'; 
 
 load();
 if(!window.crypto || !crypto.subtle){ document.body.innerHTML='<div style="padding:40px;font-size:18px">이 브라우저에서는 암호화 기능을 쓸 수 없습니다. 크롬 또는 엣지 최신 버전으로 열어주세요.</div>'; }
-else restoreFileHandle().then(showLogin);
+else ensureAdmin().then(restoreFileHandle).then(showLogin);
 </script>
 </body>
 </html>
