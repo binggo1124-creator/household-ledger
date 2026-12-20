@@ -1835,6 +1835,7 @@ addEventListener('appinstalled', ()=>{ deferredInstall=null; refreshInstallUI();
 async function installApp(){
   if(deferredInstall){ deferredInstall.prompt(); const r=await deferredInstall.userChoice; if(r.outcome==='accepted') deferredInstall=null; refreshInstallUI(); return; }
   const ios = isIOS();
+  if(/SamsungBrowser/i.test(navigator.userAgent)) return alert('📲 갤럭시(삼성 인터넷)에 앱 설치하기\n\n방법 1) 주소창 오른쪽의 [⬇ 설치] 아이콘을 누르고 [설치]\n방법 2) 아래쪽 [≡ 메뉴] → [현재 페이지 추가] → [홈 화면] → [추가]\n\n홈 화면에 💰 가족가계부 아이콘이 생겨요!');
   alert(ios
     ? '📲 아이폰·아이패드에 앱 설치하기\n\n1. 사파리(Safari)로 이 화면을 엽니다\n2. 아래쪽 가운데 [공유 □↑] 버튼을 누릅니다\n3. 목록을 올려서 [홈 화면에 추가]를 누릅니다\n4. 오른쪽 위 [추가]를 누르면 💰 아이콘이 생겨요!'
     : '📲 앱 설치하기\n\n[안드로이드 크롬] 오른쪽 위 ⋮ 메뉴 → [앱 설치] 또는 [홈 화면에 추가]\n[컴퓨터 크롬·엣지] 주소창 오른쪽의 설치 아이콘(⊕) → [설치]\n\n설치하면 💰 아이콘으로 바로 열 수 있어요!');
