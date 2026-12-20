@@ -9,6 +9,10 @@ create table if not exists public.ledger_docs (
 
 alter table public.ledger_docs enable row level security;
 
+-- 가족 공용 계정(로그인한 사용자)에게 표 사용 권한 주기 (외부인 anon 에게는 주지 않음)
+revoke all on table public.ledger_docs from anon;
+grant select, insert, update, delete on table public.ledger_docs to authenticated;
+
 -- 로그인한 사용자(= 가족 공용 계정)만 읽고 쓸 수 있습니다.
 -- ⚠️ Authentication → Sign In / Providers 에서 "Allow new users to sign up" 을 반드시 꺼 두세요.
 drop policy if exists "family read"   on public.ledger_docs;

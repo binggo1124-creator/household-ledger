@@ -5,6 +5,6 @@
    - key  : Supabase 의 공개 키 (anon / publishable key). 공개되어도 되는 키입니다.
             ⚠️ service_role / secret 키는 절대 넣지 마세요. */
 window.LEDGER_CLOUD = {
-  url: '',
-  key: ''
+  url: 'https://uowsekmekhiwymcfrwev.supabase.co',
+  key: 'sb_publishable_amry91FHHojnbznuNLTtlg_XhHqIkxn'
 };
