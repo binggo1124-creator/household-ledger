@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>우리집 재무 로드맵 · 가계부</title>
 <style>
 :root{
@@ -131,8 +131,18 @@ svg text{font-family:inherit}
   .authbox{padding:14px}
   #auth{align-items:flex-start;padding:12px}
 }
+header{padding-top:max(12px,env(safe-area-inset-top))}#auth{padding-top:max(20px,env(safe-area-inset-top))}
+.installbtn{background:#2563eb!important;color:#fff!important}
 @media print{header,nav,.noprint{display:none!important}section{display:block!important}}
 </style>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#111827">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="가족가계부">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <script src="vendor/supabase.js"></script>
 <script src="config.js"></script>
 </head>
@@ -148,6 +158,7 @@ svg text{font-family:inherit}
     <input type="month" id="monthSel" onchange="S.month=this.value;render()"></label>
   <span class="grow"></span>
   <span id="saveState"></span><span id="cloudState" style="font-size:12px;color:#9ca3af"></span>
+  <button class="btn sub sm installbtn" id="installBtn" style="display:none" onclick="installApp()">📲 앱 설치</button>
   <button class="btn sub sm" onclick="exportJSON()">💾 백업</button>
   <button class="btn sub sm" onclick="logout()">로그아웃</button>
 </header>
@@ -488,6 +499,7 @@ function showFamilyLogin(msg){
    <label>가족 공용 비밀번호<input id="flP" type="password" autocomplete="current-password" ${enterGo('flBtn')}></label>
    <div class="tip warn" id="authMsg" style="display:${msg?'block':'none'}">${msg?esc(msg):''}</div>
    <button class="btn" id="flBtn" onclick="busy(this,doFamilyLogin)">이 기기 연결하기</button>
+   ${canOfferInstall()?'<button class="btn sub installbtn" onclick="installApp()">📲 먼저 이 기기에 앱으로 설치하기</button>':''}
    <p class="muted" style="font-size:12px">🔒 가족 공용 계정은 ‘우리 가족 서버의 문’을 여는 열쇠입니다. 각자의 가계부는 그 안에서 다시 본인 비밀번호로 잠겨 있어 서로 볼 수 없습니다.</p>`);
 }
 async function doFamilyLogin(){
@@ -560,6 +572,7 @@ function showLogin(){
    <div class="tip warn" id="authMsg" style="display:none"></div>
    <button class="btn" id="lgBtn" onclick="busy(this,doLogin)">로그인</button>
    <div class="row between" style="margin-top:6px"><a href="#" onclick="showRecover();return false">비밀번호를 잊었어요</a>${CLOUD_ON?(cloudReady?'<span class="muted">☁️ 가족 클라우드 연결됨</span>':'<span class="muted">⚠️ 오프라인 — 마지막 저장 내용</span>'):'<a href="#" onclick="openFile();return false">📂 다른 컴퓨터의 가족 파일 열기</a>'}</div>
+   ${canOfferInstall()?'<button class="btn sub installbtn" onclick="installApp()">📲 이 기기에 앱으로 설치하기</button>':''}
    <p class="muted" style="font-size:12px">🔒 가족 각자의 가계부는 본인 비밀번호로 암호화되어 저장됩니다. 부부끼리는 서로 볼 수 없고, 자녀의 용돈기입장은 부모가 볼 수 있습니다.</p>`);
 }
 /* =========================================================
@@ -1788,6 +1801,7 @@ function render(){
   if(S.tab==='dash' && !VIEW.readOnly){ $('dash').insertAdjacentHTML('afterbegin','<div class="card" id="calBox" style="margin-bottom:14px"></div>'); renderCalendar(); }
 }
 function boot(){
+  refreshInstallUI();
   $('famTitle').textContent = '💰 '+(DB.family||'우리 가족')+' 재무 로드맵';
   $('who').textContent = `${relIcon(SES.acc)} ${SES.acc.name} (${relLabel(SES.acc)})`;
   const opts = SES.acc.role==='parent'? [[SES.acc.id,'내 가계부'],...kids().map(k=>[k.id,`${relIcon(k)} ${k.name}(${relLabel(k)})의 용돈기입장`])] : [];
@@ -1806,6 +1820,26 @@ $('fCat').onchange=syncNature;
 $('fAmt').addEventListener('blur',e=>fmtInput(e.target));
 ['fAmt','fMemo'].forEach(id=>$(id).addEventListener('keydown',e=>{ if(e.key==='Enter') saveTx(); }));
 const imp=document.createElement('input'); imp.type='file'; imp.accept='.json'; imp.id='importFile'; imp.style.display='none'; imp.onchange=e=>{ if(e.target.files[0]) importJSON(e.target.files[0]); e.target.value=''; }; document.body.appendChild(imp);
+
+/* =========================================================
+   📲 앱 설치 (PWA): 홈 화면 아이콘으로 실행
+   ========================================================= */
+let deferredInstall=null;
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone===true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+const isWeb = () => /^https?:$/.test(location.protocol);
+function canOfferInstall(){ return isWeb() && !isStandalone() && (deferredInstall || isIOS() || /android/i.test(navigator.userAgent)); }
+function refreshInstallUI(){ const b=$('installBtn'); if(b) b.style.display = canOfferInstall()?'':'none'; }
+addEventListener('beforeinstallprompt', e=>{ e.preventDefault(); deferredInstall=e; refreshInstallUI(); if(isEditing()) return; if($('lgU')) showLogin(); else if($('flE')) showFamilyLogin(); });
+addEventListener('appinstalled', ()=>{ deferredInstall=null; refreshInstallUI(); });
+async function installApp(){
+  if(deferredInstall){ deferredInstall.prompt(); const r=await deferredInstall.userChoice; if(r.outcome==='accepted') deferredInstall=null; refreshInstallUI(); return; }
+  const ios = isIOS();
+  alert(ios
+    ? '📲 아이폰·아이패드에 앱 설치하기\n\n1. 사파리(Safari)로 이 화면을 엽니다\n2. 아래쪽 가운데 [공유 □↑] 버튼을 누릅니다\n3. 목록을 올려서 [홈 화면에 추가]를 누릅니다\n4. 오른쪽 위 [추가]를 누르면 💰 아이콘이 생겨요!'
+    : '📲 앱 설치하기\n\n[안드로이드 크롬] 오른쪽 위 ⋮ 메뉴 → [앱 설치] 또는 [홈 화면에 추가]\n[컴퓨터 크롬·엣지] 주소창 오른쪽의 설치 아이콘(⊕) → [설치]\n\n설치하면 💰 아이콘으로 바로 열 수 있어요!');
+}
+if('serviceWorker' in navigator && isWeb()) addEventListener('load', ()=>navigator.serviceWorker.register('sw.js').catch(e=>console.warn('SW',e)));
 
 load();
 if(!window.crypto || !crypto.subtle){ document.body.innerHTML='<div style="padding:40px;font-size:18px">이 브라우저에서는 암호화 기능을 쓸 수 없습니다. 크롬 또는 엣지 최신 버전으로 열어주세요.</div>'; }
