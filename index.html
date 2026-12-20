@@ -108,8 +108,33 @@ svg text{font-family:inherit}
 .goalbig{font-size:46px;text-align:center;margin:6px 0}.goalbig span{font-size:22px;font-weight:800;color:var(--sav);margin-left:8px;vertical-align:middle}
 .goaldone{background:#fffbeb;border-color:#fcd34d}
 @media(max-width:700px){.badges{grid-template-columns:repeat(2,1fr)}}
+/* 📱 휴대폰 화면 */
+.card{overflow-x:auto}
+@media(max-width:760px){
+  body{font-size:14px}
+  header{position:static;padding:8px 12px;gap:6px}
+  header h1{font-size:15px;width:100%;margin:0}
+  header label{font-size:12px} header select,header input{padding:4px 6px;font-size:13px}
+  #saveState,#cloudState{display:none}
+  nav{top:0;flex-wrap:nowrap;overflow-x:auto;padding:6px 8px;-webkit-overflow-scrolling:touch}
+  nav button{white-space:nowrap;padding:8px 10px;font-size:13px}
+  main{padding:10px}
+  .card{padding:12px}
+  .g4{grid-template-columns:1fr 1fr}.g2{grid-template-columns:1fr}
+  .kpi .val{font-size:17px}
+  .form{grid-template-columns:1fr 1fr}.form label[style*="span 2"]{grid-column:1/-1!important}
+  input,select,textarea{font-size:16px} /* 아이폰 확대 방지 */
+  .btn{padding:10px 14px}
+  th,td{padding:6px 4px}
+  .cal .cell{min-height:54px;padding:2px}.chip{font-size:9px;padding:0 2px}.cal .hol{display:none}
+  .wealth .we{font-size:26px}.wealth .big{font-size:18px}.wealth .plus{display:none}
+  .authbox{padding:14px}
+  #auth{align-items:flex-start;padding:12px}
+}
 @media print{header,nav,.noprint{display:none!important}section{display:block!important}}
 </style>
+<script src="vendor/supabase.js"></script>
+<script src="config.js"></script>
 </head>
 <body>
 <div id="auth"></div>
@@ -122,7 +147,7 @@ svg text{font-family:inherit}
   <label style="color:#9ca3af;flex-direction:row;align-items:center">기준 월
     <input type="month" id="monthSel" onchange="S.month=this.value;render()"></label>
   <span class="grow"></span>
-  <span id="saveState"></span>
+  <span id="saveState"></span><span id="cloudState" style="font-size:12px;color:#9ca3af"></span>
   <button class="btn sub sm" onclick="exportJSON()">💾 백업</button>
   <button class="btn sub sm" onclick="logout()">로그아웃</button>
 </header>
@@ -304,7 +329,7 @@ function checkNewAccount(name, username, pw, role){
 function checkPw(pw, role){ const min = role==='kid'?4:6; return (!pw||pw.length<min)? `비밀번호는 ${min}자 이상이어야 합니다.` : ''; }
 async function makeAccount({name, username, role, relation, pw, mustChange, data}){
   const dek = await newDEK();
-  const acc = {id:uid(), name, username, role, relation, mustChange:!!mustChange, createdAt:todayStr(), wrapPw:await wrapPw(dek,pw), data:await encData(dek, data||newProfile())};
+  const acc = {id:uid(), name, username, role, relation, mustChange:!!mustChange, createdAt:todayStr(), createdTs:Date.now(), wrapPw:await wrapPw(dek,pw), data:await encData(dek, data||newProfile())};
   let priv=null;
   if(role==='parent'){ const kp=await makeKeyPair(dek); acc.pub=kp.pub; acc.privEnc=kp.privEnc; priv=kp.priv; }
   else { acc.parentWraps={}; for(const p of parents()) if(p.pub) acc.parentWraps[p.id]=await rsaWrap(p.pub,dek); }
@@ -326,7 +351,8 @@ async function kidDEK(k){ if(!SES.priv||!k.parentWraps?.[SES.acc.id]) return nul
 function persist(){
   localStorage.setItem(KEY, JSON.stringify(DB));
   $('saveState').textContent = '🔒 암호화 저장됨 '+new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'});
-  if(fileHandle){ clearTimeout(persist.t); persist.t=setTimeout(writeFile,800); }
+  if(fileHandle && !CLOUD_ON){ clearTimeout(persist.t); persist.t=setTimeout(writeFile,800); }
+  scheduleCloudPush();
 }
 let saveChain = Promise.resolve();
 function save(){
@@ -378,6 +404,144 @@ async function restoreFileHandle(){
 function showBanner(h){ const b=$('banner'); b.innerHTML=h; b.style.display='block'; }
 function hideBanner(){ $('banner').style.display='none'; }
 
+const sortKeys = v => Array.isArray(v)? v.map(sortKeys) : (v && typeof v==='object')? Object.keys(v).sort().reduce((o,k)=>(o[k]=sortKeys(v[k]),o),{}) : v;
+const canon = v => JSON.stringify(sortKeys(v===undefined?null:v));
+/* =========================================================
+   ☁️ 클라우드 동기화 (Supabase) — 휴대폰·여러 컴퓨터 실시간 공유
+   - config.js 에 주소·공개키가 있으면 클라우드 모드, 없으면 지금처럼 이 컴퓨터에만 저장
+   - 서버에는 문서 단위로 저장: meta / acc:아이디(계정·열쇠) / data:아이디(암호화된 가계부) / cal:일정
+   - 가계부 내용은 기기 안에서 암호화된 뒤 올라가므로 서버에서도 읽을 수 없음
+   ========================================================= */
+const CLOUD_CFG = window.LEDGER_CLOUD || {};
+const CLOUD_ON = !!(CLOUD_CFG.url && CLOUD_CFG.key);
+const CLOUD_TABLE = 'ledger_docs';
+let SB=null, cloudReady=false, lastSent={}, cloudTimer=null, cloudBusy=false;
+
+function docsOf(db){
+  const d={meta:{family:db.family||'', admin:db.admin||null, version:2}};
+  db.accounts.forEach(a=>{ const {data,...rest}=a; d['acc:'+a.id]=rest; if(data) d['data:'+a.id]=data; });
+  (db.calendar||[]).forEach(e=>{ d['cal:'+e.id]=e; });
+  return d;
+}
+function sortAccounts(db){ db.accounts.sort((a,b)=>(a.createdTs||0)-(b.createdTs||0) || String(a.createdAt||'').localeCompare(String(b.createdAt||''))); }
+function dbFromRows(rows){
+  const db={version:2,family:'',accounts:[],calendar:[],lastBackup:DB?.lastBackup||null}; const datas={};
+  rows.forEach(r=>{ const id=r.id, b=r.body;
+    if(id==='meta'){ db.family=b.family||''; if(b.admin) db.admin=b.admin; }
+    else if(id.startsWith('acc:')) db.accounts.push(b);
+    else if(id.startsWith('data:')) datas[id.slice(5)]=b;
+    else if(id.startsWith('cal:')) db.calendar.push(b); });
+  db.accounts.forEach(a=>{ a.data=datas[a.id]; }); sortAccounts(db);
+  return db;
+}
+function setCloudState(t){ const e=$('cloudState'); if(e) e.textContent=t; }
+function scheduleCloudPush(){ if(!CLOUD_ON||!cloudReady) return; clearTimeout(cloudTimer); cloudTimer=setTimeout(cloudPush,250); }
+async function cloudPush(){
+  if(!cloudReady) return; if(cloudBusy){ scheduleCloudPush(); return; }
+  const docs=docsOf(DB), up=[], del=[];
+  for(const [id,body] of Object.entries(docs)){ const s=canon(body); if(lastSent[id]!==s) up.push({id,body,s}); }
+  for(const id of Object.keys(lastSent)) if(!(id in docs)) del.push(id);
+  if(!up.length && !del.length) return;
+  cloudBusy=true; setCloudState('☁️ 저장 중…');
+  try{
+    if(up.length){ const {error}=await SB.from(CLOUD_TABLE).upsert(up.map(x=>({id:x.id,body:x.body,updated_at:new Date().toISOString()}))); if(error) throw error; up.forEach(x=>lastSent[x.id]=x.s); }
+    if(del.length){ const {error}=await SB.from(CLOUD_TABLE).delete().in('id',del); if(error) throw error; del.forEach(id=>delete lastSent[id]); }
+    setCloudState('☁️ 실시간 저장됨 '+new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}));
+  }catch(e){ console.error(e); setCloudState('⚠️ 인터넷 연결 확인 중 — 다시 저장을 시도합니다'); setTimeout(scheduleCloudPush,5000); }
+  finally{ cloudBusy=false; }
+}
+function isEditing(){ const a=document.activeElement; return a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.type!=='button'; }
+let pendingRerender=false;
+function softRerender(){
+  if(isEditing()){ pendingRerender=true; return; }
+  pendingRerender=false;
+  if(ADMIN) showAdmin(); else if(SES && VIEW) render(); else if($('lgU')) { /* 로그인 화면은 그대로 */ }
+}
+document.addEventListener('focusout',()=>setTimeout(()=>{ if(pendingRerender && !isEditing()) softRerender(); },400));
+
+// 다른 기기에서 바뀐 내용 반영
+async function applyRemote(id, body, deleted){
+  const s = deleted? undefined : canon(body);
+  if(!deleted && lastSent[id]===s) return;          // 내가 보낸 것
+  if(deleted){ if(!(id in lastSent)) return; delete lastSent[id]; } else lastSent[id]=s;
+  if(id==='meta'){ if(!deleted){ DB.family=body.family||''; if(body.admin) DB.admin=body.admin; } }
+  else if(id.startsWith('acc:')){ const aid=id.slice(4); const i=DB.accounts.findIndex(a=>a.id===aid);
+    if(deleted){ if(i>=0) DB.accounts.splice(i,1); if(SES && SES.acc.id===aid){ alert('관리자가 이 아이디를 삭제했습니다.'); return logout(); } }
+    else if(i>=0){ const data=DB.accounts[i].data; Object.keys(DB.accounts[i]).forEach(k=>{ if(k!=='data') delete DB.accounts[i][k]; }); Object.assign(DB.accounts[i],body,{data}); }
+    else { DB.accounts.push({...body}); sortAccounts(DB); } }
+  else if(id.startsWith('data:')){ const aid=id.slice(5); const a=DB.accounts.find(x=>x.id===aid); if(!a) return; if(deleted) return; a.data=body;
+    if(SES){
+      if(aid===SES.acc.id){ try{ const nd={...newProfile(), ...await decData(SES.dek,body)}; Object.keys(SES.data).forEach(k=>delete SES.data[k]); Object.assign(SES.data,nd); }catch(e){} }
+      else if(SES.priv && a.role==='kid'){ const kd=await kidDEK(a); if(kd){ try{ const nd={...newProfile(),...await decData(kd,body)}; SES.kids[aid]=nd; if(VIEW && VIEW.acc.id===aid) VIEW.data=nd; }catch(e){} } }
+    } }
+  else if(id.startsWith('cal:')){ const eid=id.slice(4); DB.calendar=DB.calendar||[]; const i=DB.calendar.findIndex(e=>e.id===eid);
+    if(deleted){ if(i>=0) DB.calendar.splice(i,1); } else if(i>=0) DB.calendar[i]=body; else DB.calendar.push(body); }
+  localStorage.setItem(KEY, JSON.stringify(DB));
+  softRerender();
+}
+
+// ---- 가족 공용 계정(기기 연결) 로그인 ----
+function showFamilyLogin(msg){
+  authCard(`<h2>☁️ 가족 클라우드 연결</h2>
+   <p class="muted">이 기기를 우리 가족 클라우드에 처음 연결합니다. <b>가족 공용 이메일과 비밀번호</b>를 한 번만 입력하면, 다음부터는 바로 각자의 아이디로 로그인할 수 있어요.</p>
+   <label>가족 공용 이메일<input id="flE" type="email" autocomplete="username"></label>
+   <label>가족 공용 비밀번호<input id="flP" type="password" autocomplete="current-password" ${enterGo('flBtn')}></label>
+   <div class="tip warn" id="authMsg" style="display:${msg?'block':'none'}">${msg?esc(msg):''}</div>
+   <button class="btn" id="flBtn" onclick="busy(this,doFamilyLogin)">이 기기 연결하기</button>
+   <p class="muted" style="font-size:12px">🔒 가족 공용 계정은 ‘우리 가족 서버의 문’을 여는 열쇠입니다. 각자의 가계부는 그 안에서 다시 본인 비밀번호로 잠겨 있어 서로 볼 수 없습니다.</p>`);
+}
+async function doFamilyLogin(){
+  const {error}=await SB.auth.signInWithPassword({email:$('flE').value.trim(), password:$('flP').value});
+  if(error) return authMsg('이메일 또는 비밀번호가 맞지 않습니다.');
+  await cloudStart();
+}
+async function cloudBoot(){
+  try{ SB = window.supabase.createClient(CLOUD_CFG.url, CLOUD_CFG.key, {auth:{persistSession:true, autoRefreshToken:true}}); }
+  catch(e){ console.error(e); return showLogin(); }
+  const {data:{session}} = await SB.auth.getSession();
+  if(!session) return showFamilyLogin();
+  await cloudStart();
+}
+async function cloudStart(){
+  authCard('<h2>☁️ 가족 데이터를 불러오는 중…</h2><p class="muted">잠시만 기다려 주세요.</p>');
+  const {data:rows, error} = await SB.from(CLOUD_TABLE).select('id,body');
+  if(error){ console.error(error);
+    if(DB.accounts.length){ alert('서버에 연결할 수 없어 이 기기에 저장된 마지막 내용을 보여줍니다.\n(인터넷이 연결되면 다시 열어주세요. 이 상태에서 입력한 내용은 서버에 저장되지 않을 수 있습니다.)'); return showLogin(); }
+    return showFamilyLogin('서버에 연결할 수 없습니다. 인터넷 연결을 확인해 주세요.'); }
+  if(!rows.length && DB.accounts.length){
+    if(confirm(`서버가 비어 있습니다.\n이 기기에 있는 가족 데이터(아이디 ${DB.accounts.length}개)를 클라우드로 올릴까요?\n\n[확인] 올리기  [취소] 빈 상태로 새로 시작`)){ lastSent={}; }
+    else { DB={version:2,family:'',accounts:[],calendar:[],lastBackup:null}; lastSent={}; }
+  } else {
+    DB = dbFromRows(rows); lastSent={}; rows.forEach(r=>{ lastSent[r.id]=canon(r.body); });
+  }
+  localStorage.setItem(KEY, JSON.stringify(DB));
+  SB.channel('ledger-sync').on('postgres_changes',{event:'*',schema:'public',table:CLOUD_TABLE},p=>{
+    if(p.eventType==='DELETE') applyRemote(p.old.id,null,true); else applyRemote(p.new.id,p.new.body,false);
+  }).subscribe(st=>{ if(st==='SUBSCRIBED') setCloudState('☁️ 실시간 연결됨'); });
+  cloudReady=true; scheduleCloudPush();
+  showLogin();
+}
+async function cloudDisconnect(){
+  if(!confirm('이 기기의 가족 클라우드 연결을 끊을까요?\n(데이터는 서버에 그대로 남고, 이 기기에 남은 사본만 지웁니다.)')) return;
+  await saveChain; await cloudPush(); try{ await SB.auth.signOut(); }catch(e){}
+  localStorage.removeItem(KEY); location.reload();
+}
+// 백업 복원·파일 열기 후 서버 전체 바꾸기
+function cloudReplaceAll(){ if(CLOUD_ON && cloudReady) scheduleCloudPush(); }
+
+// ---- 관리자 비밀번호 처음 만들기 (기본 비밀번호를 코드에 두지 않음) ----
+function showAdminSetup(){
+  authCard(`<h2>🛠️ 처음 시작: 관리자 비밀번호 만들기</h2>
+   <p class="muted">관리자 아이디는 <b>admin</b>입니다. 가족 아이디를 만들고 지울 때 쓰는 비밀번호를 정해주세요. (관리자도 가족의 가계부는 볼 수 없습니다)</p>
+   <label>관리자 비밀번호 (6자 이상)<input id="asP" type="password"></label>
+   <label>비밀번호 확인<input id="asP2" type="password" ${enterGo('asBtn')}></label>
+   <div class="tip warn" id="authMsg" style="display:none"></div>
+   <button class="btn" id="asBtn" onclick="busy(this,doAdminSetup)">관리자 비밀번호 저장</button>
+   ${CLOUD_ON?'':'<a href="#" onclick="openFile();return false">📂 이미 만든 가족 파일이 있어요 (열기)</a>'}`);
+}
+async function doAdminSetup(){ const p=$('asP').value; if(p.length<6) return authMsg('6자 이상으로 정해주세요.'); if(p!==$('asP2').value) return authMsg('비밀번호 확인이 일치하지 않습니다.');
+  await setAdminPw(p); persist(); alert('관리자 비밀번호를 저장했습니다.\n아이디 admin 으로 로그인해서 가족 아이디를 만드세요.'); showLogin(); }
+
 /* =========================================================
    로그인 · 첫 설정 · 비밀번호 화면
    ========================================================= */
@@ -388,13 +552,14 @@ const enterGo = id => `onkeydown="if(event.key==='Enter')document.getElementById
 
 function showLogin(){
   ADMIN=false;
+  if(!DB.admin) return showAdminSetup();
   authCard(`<h2>💰 ${esc(DB.family||'우리 가족')} 재무 로드맵</h2><p class="muted">각자의 아이디로 로그인하세요.</p>
    ${DB.accounts.length?'':'<div class="tip">👋 처음 사용하시나요? <b>관리자 아이디(admin)</b>로 로그인해서 아빠·엄마·아들·딸 아이디를 먼저 만드세요.</div>'}
    <label>아이디<input id="lgU" autocomplete="username"></label>
    <label>비밀번호<input id="lgP" type="password" autocomplete="current-password" ${enterGo('lgBtn')}></label>
    <div class="tip warn" id="authMsg" style="display:none"></div>
    <button class="btn" id="lgBtn" onclick="busy(this,doLogin)">로그인</button>
-   <div class="row between" style="margin-top:6px"><a href="#" onclick="showRecover();return false">비밀번호를 잊었어요</a><a href="#" onclick="openFile();return false">📂 다른 컴퓨터의 가족 파일 열기</a></div>
+   <div class="row between" style="margin-top:6px"><a href="#" onclick="showRecover();return false">비밀번호를 잊었어요</a>${CLOUD_ON?(cloudReady?'<span class="muted">☁️ 가족 클라우드 연결됨</span>':'<span class="muted">⚠️ 오프라인 — 마지막 저장 내용</span>'):'<a href="#" onclick="openFile();return false">📂 다른 컴퓨터의 가족 파일 열기</a>'}</div>
    <p class="muted" style="font-size:12px">🔒 가족 각자의 가계부는 본인 비밀번호로 암호화되어 저장됩니다. 부부끼리는 서로 볼 수 없고, 자녀의 용돈기입장은 부모가 볼 수 있습니다.</p>`);
 }
 /* =========================================================
@@ -402,12 +567,11 @@ function showLogin(){
    - 계정 만들기 · 삭제 · 가족 관계(아빠/엄마/아들/딸) 지정만 가능
    - 관리자에게는 어떤 가계부의 열쇠도 없으므로 누구의 기록도 볼 수 없음
    ========================================================= */
-const ADMIN_ID='admin', ADMIN_DEFAULT_PW='A24769';
+const ADMIN_ID='admin';
 let ADMIN=false;
 async function pwHash(pw, salt){ const base=await crypto.subtle.importKey('raw',TE.encode(pw),'PBKDF2',false,['deriveBits']);
   return b64(await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:210000,hash:'SHA-256'},base,256)); }
 async function setAdminPw(pw){ const salt=rand(16); DB.admin={username:ADMIN_ID, salt:b64(salt), hash:await pwHash(pw,salt)}; }
-async function ensureAdmin(){ if(!DB.admin){ await setAdminPw(ADMIN_DEFAULT_PW); localStorage.setItem(KEY, JSON.stringify(DB)); } }
 async function checkAdminPw(pw){ return (await pwHash(pw, unb64(DB.admin.salt)))===DB.admin.hash; }
 
 function showSetup(){ showLogin(); }
@@ -442,8 +606,8 @@ function showAdmin(){
     <div><h3 style="margin:8px 0">🔑 관리자 비밀번호 변경</h3>
      <div class="form"><label>현재<input type="password" id="apO"></label><label>새 비밀번호<input type="password" id="apN"></label><label>확인<input type="password" id="apN2"></label><button class="btn sub" onclick="busy(this,adminChangePw)">변경</button></div></div>
     <div><h3 style="margin:8px 0">📁 저장 · 백업 (내용은 암호화 상태)</h3>
-     <div class="row"><button class="btn sub sm" onclick="connectFile()">📁 자동저장 파일 연결</button><button class="btn sub sm" onclick="exportJSON()">💾 백업 다운로드</button><button class="btn sub sm" onclick="$('importFile').click()">♻️ 백업으로 복원</button></div>
-     <p class="muted">${fileHandle?`✅ 연결된 파일: ${esc(fileHandle.name)}`:'자동저장 파일이 연결되지 않았습니다.'}</p></div>
+     <div class="row">${CLOUD_ON?'':'<button class="btn sub sm" onclick="connectFile()">📁 자동저장 파일 연결</button>'}<button class="btn sub sm" onclick="exportJSON()">💾 백업 다운로드</button><button class="btn sub sm" onclick="$('importFile').click()">♻️ 백업으로 복원</button>${CLOUD_ON?'<button class="btn sub sm" onclick="cloudDisconnect()">☁️ 이 기기 연결 해제</button>':''}</div>
+     <p class="muted">${CLOUD_ON?`☁️ 가족 클라우드에 실시간 저장 중 <span id="cloudState"></span>`:fileHandle?`✅ 연결된 파일: ${esc(fileHandle.name)}`:'자동저장 파일이 연결되지 않았습니다.'}</p></div>
    </div>
    <div class="tip warn" id="authMsg" style="display:none"></div>
   </div>`;
@@ -1492,11 +1656,14 @@ function renderSettings(){
       <br>아이디 만들기·삭제와 가족 관계(아빠·엄마·아들·딸) 지정은 <b>관리자(admin) 모드</b>에서만 할 수 있습니다. 새 부모 아이디는 자녀나 다른 부모가 한 번 로그인하면 자녀 열람 권한이 자동 연결됩니다.</div>
   </div>
   ${myCard}
-  <div class="card"><h3>📁 내 컴퓨터에 저장하기</h3>
+  ${CLOUD_ON?`<div class="card"><h3>☁️ 가족 클라우드</h3>
+    <div class="tip good">✅ 이 기기는 가족 클라우드에 연결되어 있습니다. 입력하면 <b>휴대폰·다른 컴퓨터에도 바로 반영</b>됩니다.<br><span class="muted">내 가계부는 이 기기에서 암호화된 뒤 올라가므로 서버에서도 내용을 볼 수 없습니다.</span></div>
+    <div class="row" style="margin-top:10px"><button class="btn sub" onclick="exportJSON()">💾 백업 다운로드</button><button class="btn sub" onclick="exportCSV(true)">📊 내 거래 엑셀(CSV)</button><button class="btn sub" onclick="cloudDisconnect()">☁️ 이 기기 연결 해제</button></div>
+    <p class="muted">💡 서버에 문제가 생길 때를 대비해 한 달에 한 번 [백업 다운로드]를 해두세요. 남이 쓰던 기기라면 다 쓴 뒤 [이 기기 연결 해제]를 누르세요.</p></div>` : `<div class="card"><h3>📁 내 컴퓨터에 저장하기</h3>
     <div class="tip">${fileHandle?`✅ 자동저장 파일: <b>${esc(fileHandle.name)}</b>`:'⬜ 자동저장 파일이 연결되지 않았습니다.'}<br><span class="muted">마지막 파일 저장: ${lb} · 파일 안의 가계부는 모두 암호화되어 있어 파일을 열어봐도 내용을 볼 수 없습니다.</span></div>
     <div class="row" style="margin-top:10px"><button class="btn" onclick="connectFile()">📁 자동저장 파일 연결 (크롬/엣지)</button><button class="btn sub" onclick="exportJSON()">💾 백업 다운로드</button></div>
     <div class="row" style="margin-top:10px"><button class="btn sub" onclick="openFile()">📂 저장 파일 열기</button><button class="btn sub" onclick="$('importFile').click()">♻️ 백업으로 복원</button><button class="btn sub" onclick="exportCSV(true)">📊 내 거래 엑셀(CSV)</button></div>
-    <p class="muted">💡 저장 파일을 OneDrive·구글드라이브·네이버 MYBOX 폴더에 두면 클라우드 백업까지 됩니다.</p></div>
+    <p class="muted">💡 저장 파일을 OneDrive·구글드라이브·네이버 MYBOX 폴더에 두면 클라우드 백업까지 됩니다.</p></div>`}
   <div class="card"><h3>🏷️ 나만의 분류 추가</h3>
     <div class="row"><select id="ccGroup"><option value="variable">변동비</option><option value="fixed">고정비</option><option value="income">수입</option><option value="saving">저축·투자</option></select><input id="ccName" placeholder="예: 골프, 아이 학원"><button class="btn" onclick="addCat()">추가</button></div>
     <p>${Object.entries(p.customCats||{}).flatMap(([g,l])=>l.map((c,i)=>`<span class="tag" style="margin:2px">${esc(c)} <a href="#" onclick="delCat('${g}',${i});return false">✕</a></span>`)).join('')||'<span class="muted">추가한 분류 없음</span>'}</p></div>
@@ -1530,7 +1697,7 @@ function exportCSV(all){
 function importJSON(file){
   const r=new FileReader(); r.onload=async()=>{ try{ const d=JSON.parse(r.result); if(!Array.isArray(d.accounts)) throw 0;
     if(DB.accounts.length && !confirm('백업 파일 내용으로 가족 전체 데이터를 되돌립니다. (현재 내용은 사라집니다) 계속할까요?')) return;
-    if(SES) await saveChain; DB=d; localStorage.setItem(KEY,JSON.stringify(DB)); alert('복원 완료! 다시 로그인하세요.'); logout(true); }catch(e){ alert('가족 가계부 백업 파일이 아닙니다.'); } }; r.readAsText(file);
+    if(SES) await saveChain; DB=d; localStorage.setItem(KEY,JSON.stringify(DB)); cloudReplaceAll(); alert('복원 완료! 다시 로그인하세요.'); logout(true); }catch(e){ alert('가족 가계부 백업 파일이 아닙니다.'); } }; r.readAsText(file);
 }
 function loadSample(){
   if(VIEW.readOnly) return; const p=P(); if(p.tx.length && !confirm('기존 데이터에 예시 데이터가 추가됩니다. 계속할까요?')) return;
@@ -1642,7 +1809,7 @@ const imp=document.createElement('input'); imp.type='file'; imp.accept='.json'; 
 
 load();
 if(!window.crypto || !crypto.subtle){ document.body.innerHTML='<div style="padding:40px;font-size:18px">이 브라우저에서는 암호화 기능을 쓸 수 없습니다. 크롬 또는 엣지 최신 버전으로 열어주세요.</div>'; }
-else ensureAdmin().then(restoreFileHandle).then(showLogin);
+else if(CLOUD_ON) cloudBoot(); else restoreFileHandle().then(showLogin);
 </script>
 </body>
 </html>
