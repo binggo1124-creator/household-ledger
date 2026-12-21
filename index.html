@@ -1014,7 +1014,7 @@ function occLabel(o){ return o.days>1? `${fmtMD(o.start)}~${fmtMD(plusDays(o.sta
 function chipHtml(o){ const col=accColor(accById(o.ev.owner)), multi=o.days>1, rep=o.ev.repeat&&o.ev.repeat!=='none';
   const dow=parseD(o.date).getDay(), showTitle = !multi || o.idx===0 || dow===0;
   const cls = multi? `chip multi ${o.idx===0?'mstart':''} ${o.idx===o.days-1?'mend':''}` : 'chip';
-  return `<span class="${cls}" style="background:${col}" title="${esc(o.ev.title)}${multi?' · '+occLabel(o):''}">${showTitle?`${rep?'🔁':''}${o.ev.time&&o.idx===0?o.ev.time+' ':''}${esc(o.ev.title)}${multi&&o.idx>0?' (계속)':''}`:'&nbsp;'}</span>`; }
+  return `<span class="${cls}" style="background:${col}" title="${esc(o.ev.title)}${multi?' · '+occLabel(o):''}">${showTitle?`${rep?'🔁':''}${o.idx===0&&o.ev.time?o.ev.time+' ':''}${esc(o.ev.title)}${multi&&o.idx>0?' (계속)':''}`:'&nbsp;'}</span>`; }
 function renderCalendar(){
   const box=$('calBox'); if(!box) return;
   const m=S.calM||(S.calM=todayStr().slice(0,7)), [Y,M]=m.split('-').map(Number), today=todayStr();
@@ -1029,7 +1029,7 @@ function renderCalendar(){
       ${ev.slice(0,3).map(chipHtml).join('')}
       ${ev.length>3?`<span class="more">+${ev.length-3}개</span>`:''}</div>`; }).join('');
   const dayList=(byDay[sel]||eventsInRange(sel,sel)).map(o=>{ const a=accById(o.ev.owner), mine=o.ev.owner===me.id, rep=o.ev.repeat&&o.ev.repeat!=='none';
-    return `<div class="evrow" style="border-left:4px solid ${accColor(a)}"><div class="row between"><b>${o.ev.time?o.ev.time+' · ':''}${esc(o.ev.title)}</b><span class="muted">${a?relIcon(a)+' '+esc(a.name):'(삭제된 아이디)'}</span></div>
+    return `<div class="evrow" style="border-left:4px solid ${accColor(a)}"><div class="row between"><b>${timeLabel(o.ev,o)?timeLabel(o.ev,o)+'· ':''}${esc(o.ev.title)}</b><span class="muted">${a?relIcon(a)+' '+esc(a.name):'(삭제된 아이디)'}</span></div>
       ${o.days>1?`<div class="muted">📆 ${occLabel(o)} 중 ${o.idx+1}일째</div>`:''}
       ${rep?`<div class="muted">🔁 ${REPEAT_LABEL[o.ev.repeat]} 반복${o.ev.until?` (~${o.ev.until})`:''}</div>`:''}${o.ev.memo?`<div class="muted">${esc(o.ev.memo)}</div>`:''}
       ${mine?`<div class="row" style="margin-top:4px"><button class="btn sub sm" onclick="calEdit('${o.ev.id}')">수정</button>${rep?`<button class="btn sub sm" onclick="calDel('${o.ev.id}','${o.start}')">${o.days>1?'이번 회차만 삭제':'이 날만 삭제'}</button><button class="btn sub sm" onclick="calDel('${o.ev.id}')">반복 전체 삭제</button>`:`<button class="btn sub sm" onclick="calDel('${o.ev.id}')">삭제</button>`}</div>`:''}</div>`; }).join('') || '<p class="muted">일정이 없습니다.</p>';
@@ -1047,36 +1047,53 @@ function renderCalendar(){
      <h4 style="margin-top:14px">${e?'✏️ 일정 수정':'+ 내 일정 추가'} <span class="chipdot" style="background:${accColor(me)}"></span></h4>
      <div class="calform">
       <input id="ceT" placeholder="제목 (예: 가족 여행, 민준 학원)" value="${e?esc(e.title):''}">
-      <div class="fbox"><div class="flbl">📆 날짜</div>
-       <div class="row"><label class="mini">시작일<input type="date" id="ceD" value="${e?e.date:sel}"></label><label class="mini"><span>종료일 <small class="muted">(하루면 비워두기)</small></span><input type="date" id="ceE" value="${e?e.endDate||'':''}"></label></div>
-       <label class="mini"><span>시간 <small class="muted">(선택)</small></span><input type="time" id="ceTm" value="${e?e.time||'':''}"></label></div>
-      <div class="fbox"><div class="flbl">🔁 반복</div>
-       <select id="ceR" onchange="$('ceUW').style.display=this.value==='none'?'none':''">${Object.entries(REPEAT_LABEL).map(([k,v])=>`<option value="${k}" ${repNow===k?'selected':''}>${v}</option>`).join('')}</select>
+      <div class="fbox"><div class="flbl">① 시작</div>
+       <div class="row"><label class="mini">시작일<input type="date" id="ceD" value="${e?e.date:sel}" onchange="calFormSync('start')"></label><label class="mini"><span>시작 시간 <small class="muted">(선택)</small></span><input type="time" id="ceTm" value="${e?e.time||'':''}" onchange="calFormSync()"></label></div></div>
+      <div class="fbox"><div class="flbl">② 끝</div>
+       <div class="row"><label class="mini">끝나는 날<input type="date" id="ceE" value="${e?(e.endDate||e.date):sel}" onchange="calFormSync()"></label><label class="mini"><span>끝나는 시간 <small class="muted">(선택)</small></span><input type="time" id="ceTe" value="${e?e.endTime||'':''}" onchange="calFormSync()"></label></div>
+       <div id="ceSum" class="muted" style="font-size:12px"></div></div>
+      <div class="fbox"><div class="flbl">③ 반복 <small class="muted">(마지막에 정해요)</small></div>
+       <select id="ceR" onchange="calFormSync()">${Object.entries(REPEAT_LABEL).map(([k,v])=>`<option value="${k}" ${repNow===k?'selected':''}>${v}</option>`).join('')}</select>
        <label class="mini" id="ceUW" style="display:${repNow==='none'?'none':''}"><span>반복이 끝나는 날 <small class="muted">(비워두면 계속 반복)</small></span><input type="date" id="ceU" value="${e?e.until||'':''}"></label></div>
       <input id="ceM" placeholder="메모 (선택)" value="${e?esc(e.memo||''):''}">
       <div class="row"><button class="btn" id="ceBtn" onclick="calSave()">${e?'수정 저장':'추가'}</button>${e?'<button class="btn sub" onclick="S.calEdit=null;renderCalendar()">취소</button>':''}</div>
-      <p class="muted" style="margin:0">📆 여행·캠프처럼 <b>여러 날</b> 일정은 종료일을 넣으면 그 기간이 모두 표시됩니다.<br>🔁 생일·기념일은 ‘매년’, 용돈날·학원비는 ‘매월’을 고르면 자동으로 표시됩니다.</p>
+      <p class="muted" style="margin:0">📆 여행·캠프처럼 <b>여러 날</b> 일정은 ‘끝나는 날’을 바꾸면 그 기간이 모두 표시됩니다.<br>🔁 생일·기념일은 ‘매년’, 용돈날·학원비는 ‘매월’을 고르면 자동으로 표시됩니다.</p>
      </div>
      <h4 style="margin-top:14px">⏰ 앞으로 2주 일정</h4>
-     ${up.map(o=>`<div class="muted" style="margin:3px 0"><span class="chipdot" style="background:${accColor(accById(o.ev.owner))}"></span> ${o.days>1?occLabel(o):fmtMD(o.start)} ${o.ev.time||''} <b style="color:var(--text)">${esc(o.ev.title)}</b></div>`).join('')||'<p class="muted">예정된 일정이 없습니다.</p>'}
+     ${up.map(o=>`<div class="muted" style="margin:3px 0"><span class="chipdot" style="background:${accColor(accById(o.ev.owner))}"></span> ${o.days>1?occLabel(o):fmtMD(o.start)} ${o.days>1?(o.ev.time||''):timeLabel(o.ev)} <b style="color:var(--text)">${esc(o.ev.title)}</b></div>`).join('')||'<p class="muted">예정된 일정이 없습니다.</p>'}
     </div></div>
    <p class="muted" style="margin:8px 0 0">📌 캘린더는 가족 모두가 함께 봅니다 (가계부와 달리 암호화되지 않으니 비밀번호·계좌번호 같은 민감한 내용은 적지 마세요). 수정·삭제는 일정을 만든 본인만 할 수 있습니다.</p>`;
+  calFormSync();
 }
+const DOW='일월화수목금토';
+function calFormSync(what){ const d=$('ceD'), e=$('ceE'); if(!d||!e) return;
+  if(what==='start' || !e.value || e.value<d.value) e.value=d.value;
+  const r=$('ceR').value; $('ceUW').style.display = r==='none'?'none':'';
+  const n = d.value&&e.value ? Math.round((parseD(e.value)-parseD(d.value))/864e5)+1 : 1;
+  const t1=$('ceTm').value, t2=$('ceTe').value;
+  const f = (s,t) => s? `${fmtMD(s)}(${DOW[parseD(s).getDay()]})${t?' '+t:''}` : '';
+  const range = n>1 ? `${f(d.value,t1)} ~ ${f(e.value,t2)}` : `${f(d.value,t1)}${t2?' ~ '+t2:''}`;
+  $('ceSum').innerHTML = d.value? `👉 ${range} · <b>${n>1?n+'일 동안':'하루'}</b>${r!=='none'?` · 🔁 ${REPEAT_LABEL[r]}`:''}` : ''; }
+function timeLabel(ev,o){ const t1=ev.time||'', t2=ev.endTime||'';
+  if(o && o.days>1){ if(o.idx===0) return t1? t1+' 시작 ' : ''; if(o.idx===o.days-1) return t2? '~'+t2+' ' : ''; return ''; }
+  return t1&&t2? `${t1}~${t2} ` : t1? t1+' ' : ''; }
 function calMove(k){ S.calM=addMonths(S.calM||todayStr().slice(0,7),k); renderCalendar(); }
 function calPick(d){ S.calDay=d; if(ym(d)!==S.calM) S.calM=ym(d); renderCalendar(); }
 function calToggle(id){ S.calHide=S.calHide||[]; S.calHide = S.calHide.includes(id)? S.calHide.filter(x=>x!==id) : [...S.calHide,id]; renderCalendar(); }
 function calEdit(id){ S.calEdit=id; renderCalendar(); $('ceT').focus(); }
 function calSave(){
   const title=$('ceT').value.trim(), date=$('ceD').value; if(!title||!date) return alert('제목과 시작일을 입력하세요.');
-  let endDate=$('ceE').value; if(endDate===date) endDate='';
-  if(endDate && endDate<date) return alert('종료일이 시작일보다 빠릅니다.');
+  let endDate=$('ceE').value||date; if(endDate<date) return alert('끝나는 날이 시작일보다 빠릅니다.');
+  const time=$('ceTm').value, endTime=$('ceTe').value;
+  if(endDate===date && time && endTime && endTime<time) return alert('끝나는 시간이 시작 시간보다 빠릅니다.');
+  if(endDate===date) endDate='';
   const n = endDate? Math.round((parseD(endDate)-parseD(date))/864e5)+1 : 1;
   if(n>366) return alert('한 일정은 최대 1년(366일)까지 넣을 수 있어요.');
   const repeat=$('ceR').value, until=repeat==='none'?'':$('ceU').value;
   if(until && until<date) return alert('반복이 끝나는 날이 시작일보다 빠릅니다.');
   if(repeat==='weekly' && n>7) return alert('매주 반복하는 일정은 7일보다 길 수 없어요.');
   if(repeat==='monthly' && n>28) return alert('매월 반복하는 일정은 28일보다 길 수 없어요.');
-  const data={title,date,endDate,time:$('ceTm').value,repeat,until,memo:$('ceM').value.trim()};
+  const data={title,date,endDate,time,endTime,repeat,until,memo:$('ceM').value.trim()};
   if(S.calEdit){ const ev=calEvents().find(x=>x.id===S.calEdit); if(ev && ev.owner===SES.acc.id) Object.assign(ev,data); S.calEdit=null; }
   else calEvents().push({id:uid(),owner:SES.acc.id,createdAt:todayStr(),exdates:[],...data});
   S.calDay=date; S.calM=ym(date); persist(); renderCalendar();
