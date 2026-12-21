@@ -233,7 +233,7 @@ header{padding-top:max(12px,env(safe-area-inset-top))}#auth{padding-top:max(20px
 
 <script>
 "use strict";
-const APP_VERSION = '2026.12.21';   // ⚠️ 고칠 때마다 version.json 과 함께 올립니다
+const APP_VERSION = '2026.12.21-2';   // ⚠️ 고칠 때마다 version.json 과 함께 올립니다
 /* =========================================================
    기본 설정 · 분류
    ========================================================= */
@@ -851,7 +851,7 @@ function runRecurring(){
       const day = Math.min(r.day, daysInMonth(m));
       const date = `${m}-${pad(day)}`; const key=r.id+'@'+m;
       if(date<=today && !p.genKeys.includes(key) && (!r.start || date>=r.start)){
-        p.tx.push({id:uid(),date,kind:r.kind,nature:r.kind==='expense'?'fixed':'',cat:r.cat,amount:r.amount,method:r.method||'자동이체',memo:r.name+' (자동)',auto:true});
+        p.tx.push({id:uid(),date,kind:r.kind,nature:r.kind==='expense'?'fixed':'',cat:r.cat,amount:r.amount,method:r.method||'자동이체',memo:r.name+' (자동)',auto:true,recId:r.id});
         p.genKeys.push(key); changed=true;
       }
       m=addMonths(m,1);
@@ -1373,7 +1373,7 @@ function renderFixed(){
     <div class="card kpi"><div class="lbl">고정 후 남는 돈 (=변동비로 쓸 수 있는 돈)</div><div class="val">${won(tot('income')-tot('expense')-tot('saving'))}</div></div>
   </div>
   <div class="card" style="margin-top:14px">
-    <h3>📌 매달 반복되는 돈 등록 <span class="muted">— 한 번만 등록하면 매달 지정일에 가계부에 자동으로 기록됩니다</span></h3>
+    <h3 id="rTitle">📌 매달 반복되는 돈 등록 <span class="muted">— 한 번만 등록하면 매달 지정일에 가계부에 자동으로 기록됩니다</span></h3>
     <div class="form">
       <label>이름<input id="rName" placeholder="예: 월세, 휴대폰, 월급"></label>
       <label>구분<select id="rKind" onchange="rKindChange(this.value)"><option value="expense">고정 지출</option><option value="income">고정 수입</option><option value="saving">자동 저축·투자</option></select></label>
@@ -1381,12 +1381,13 @@ function renderFixed(){
       <label>금액(원)<input id="rAmt" inputmode="numeric" onblur="fmtInput(this)"></label>
       <label>매월 며칠<input id="rDay" type="number" min="1" max="31" value="25"></label>
       <label>시작일<input id="rStart" type="date" value="${todayStr().slice(0,7)}-01"></label>
-      <button class="btn" onclick="addRecurring()">등록</button>
+      <div class="row"><button class="btn" id="rBtn" onclick="addRecurring()">등록</button><button class="btn sub" id="rCancel" style="display:none" onclick="renderFixed()">취소</button></div>
+      <input type="hidden" id="rId">
     </div>
-    <p class="muted">💡 시작일을 과거로 잡으면 그 달부터 오늘까지의 기록이 한꺼번에 만들어집니다. 금액이 바뀌면 [수정]으로 금액만 바꾸세요.</p>
+    <p class="muted">💡 시작일을 과거로 잡으면 그 달부터 오늘까지의 기록이 한꺼번에 만들어집니다. 금액·날짜가 바뀌면 [수정]을 눌러 위 칸에서 고치세요.</p>
     <table><tr><th>이름</th><th>구분</th><th>분류</th><th>매월</th><th class="num">금액</th><th>상태</th><th></th></tr>
     ${list.map(r=>`<tr style="${r.active===false?'opacity:.45':''}"><td>${esc(r.name)}</td><td>${r.kind==='expense'?'<span class="tag fix">고정 지출</span>':r.kind==='income'?'<span class="tag inc">고정 수입</span>':'<span class="tag sav">자동 저축</span>'}</td><td>${esc(r.cat)}</td><td>${r.day}일</td><td class="num">${won(r.amount)}</td><td>${r.active===false?'중지':'사용중'}</td>
-    <td class="num"><button class="btn sub sm" onclick="editRecurring('${r.id}')">금액수정</button> <button class="btn sub sm" onclick="toggleRecurring('${r.id}')">${r.active===false?'재개':'중지'}</button> <button class="btn sub sm" onclick="delRecurring('${r.id}')">삭제</button></td></tr>`).join('')||'<tr><td colspan="7" class="muted">아직 없습니다. 월급·월세·통신비·보험료·적금부터 등록해 보세요.</td></tr>'}
+    <td class="num"><button class="btn sub sm" onclick="editRecurring('${r.id}')">수정</button> <button class="btn sub sm" onclick="toggleRecurring('${r.id}')">${r.active===false?'재개':'중지'}</button> <button class="btn sub sm" onclick="delRecurring('${r.id}')">삭제</button></td></tr>`).join('')||'<tr><td colspan="7" class="muted">아직 없습니다. 월급·월세·통신비·보험료·적금부터 등록해 보세요.</td></tr>'}
     </table>
   </div>
   <div class="card" style="margin-top:14px"><h3>✂️ 고정비 다이어트 체크리스트</h3>
@@ -1401,10 +1402,30 @@ function renderFixed(){
 function rKindChange(k){ $('rCat').innerHTML = cats(k==='expense'?'fixed':k).map(c=>`<option>${esc(c)}</option>`).join(''); }
 function addRecurring(){
   const amount=num($('rAmt').value), name=$('rName').value.trim(); if(!name||!amount){ alert('이름과 금액을 입력하세요'); return; }
-  P().recurring.push({id:uid(),name,kind:$('rKind').value,cat:$('rCat').value,amount,day:Math.min(31,Math.max(1,+$('rDay').value||1)),start:$('rStart').value,active:true});
+  const data={name,kind:$('rKind').value,cat:$('rCat').value,amount,day:Math.min(31,Math.max(1,+$('rDay').value||1)),start:$('rStart').value};
+  const p=P(), id=$('rId').value;
+  if(id){ // ✏️ 수정
+    const r=p.recurring.find(x=>x.id===id); if(!r) return renderFixed();
+    const old={...r}; Object.assign(r,data);
+    const m=todayStr().slice(0,7);
+    const mine = t => t.auto && ym(t.date)===m && (t.recId===id || (!t.recId && t.memo===old.name+' (자동)'));
+    const cur = p.tx.find(mine);
+    const changed = old.day!==r.day || old.amount!==r.amount || old.name!==r.name || old.cat!==r.cat || old.kind!==r.kind;
+    if(cur && changed){
+      const newDate=`${m}-${pad(Math.min(r.day,daysInMonth(m)))}`;
+      if(confirm(`이번 달에 이미 기록된 '${old.name}'(${+cur.date.slice(8)}일 ${won(cur.amount)})도 바꾼 내용으로 고칠까요?\n\n[확인] 이번 달 기록도 고치기 → ${+newDate.slice(8)}일 ${won(r.amount)}\n[취소] 이번 달은 그대로, 다음 달부터 적용`)){
+        Object.assign(cur,{date:newDate,amount:r.amount,cat:r.cat,kind:r.kind,nature:r.kind==='expense'?'fixed':'',memo:r.name+' (자동)',recId:id});
+      }
+    }
+    if(old.start!==r.start && r.start>old.start) alert('시작일을 뒤로 옮겼어요. 그 전에 이미 기록된 내역은 가계부에 그대로 남아 있으니, 필요하면 [✏️ 가계부]에서 지워 주세요.');
+  } else p.recurring.push({id:uid(),...data,active:true});
   runRecurring(); save(); renderFixed();
 }
-function editRecurring(id){ const r=P().recurring.find(x=>x.id===id); const v=prompt(`'${r.name}' 새 금액 (다음 달부터 적용)`, r.amount); if(v===null) return; r.amount=num(v)||r.amount; save(); renderFixed(); }
+function editRecurring(id){ const r=P().recurring.find(x=>x.id===id); if(!r) return;
+  $('rId').value=id; $('rName').value=r.name; $('rKind').value=r.kind; rKindChange(r.kind); $('rCat').value=r.cat;
+  $('rAmt').value=r.amount.toLocaleString('ko-KR'); $('rDay').value=r.day; $('rStart').value=r.start||'';
+  $('rBtn').textContent='수정 저장'; $('rCancel').style.display=''; $('rTitle').innerHTML=`✏️ '${esc(r.name)}' 수정 <span class="muted">— 이름·구분·분류·금액·매월 며칠·시작일을 모두 고칠 수 있어요</span>`;
+  $('rName').focus(); window.scrollTo({top:$('rTitle').getBoundingClientRect().top+scrollY-80,behavior:'smooth'}); }
 function toggleRecurring(id){ const r=P().recurring.find(x=>x.id===id); r.active = r.active===false; if(r.active) r.start = todayStr(); runRecurring(); save(); renderFixed(); }
 function delRecurring(id){ if(!confirm('삭제해도 이미 기록된 내역은 남습니다. 삭제할까요?')) return; const p=P(); p.recurring=p.recurring.filter(x=>x.id!==id); save(); renderFixed(); }
 
