@@ -11,6 +11,7 @@
 | `config.js` | 가족 클라우드 연결 정보 (비워 두면 이 컴퓨터에만 저장) |
 | `supabase-setup.sql` | Supabase 초기 설정 SQL |
 | `vendor/supabase.js` | Supabase 연결 라이브러리 (@supabase/supabase-js 2.120.1, MIT) |
+| `version.json` | 현재 앱 버전 (앱이 새 버전을 확인할 때 사용) |
 | `manifest.webmanifest`, `sw.js`, `icons/` | 📲 앱 설치(PWA) 설정, 빠른 실행용 화면 저장, 앱 아이콘 |
 | `사용설명서.md` | 사용법 전체 (9장: 휴대폰·클라우드 설정과 앱 설치) |
 

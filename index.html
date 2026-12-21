@@ -233,6 +233,7 @@ header{padding-top:max(12px,env(safe-area-inset-top))}#auth{padding-top:max(20px
 
 <script>
 "use strict";
+const APP_VERSION = '2026.12.21';   // ⚠️ 고칠 때마다 version.json 과 함께 올립니다
 /* =========================================================
    기본 설정 · 분류
    ========================================================= */
@@ -581,7 +582,7 @@ async function doAdminSetup(){ const p=$('asP').value; if(p.length<6) return aut
 /* =========================================================
    로그인 · 첫 설정 · 비밀번호 화면
    ========================================================= */
-function authCard(inner){ $('app').style.display='none'; const a=$('auth'); a.style.display='flex'; a.innerHTML=`<div class="card authbox">${inner}</div>`; const f=a.querySelector('input'); f&&f.focus(); }
+function authCard(inner){ $('app').style.display='none'; const a=$('auth'); a.style.display='flex'; a.innerHTML=`<div class="card authbox">${inner}<p class="muted" style="font-size:11px;text-align:right;margin:0">버전 ${APP_VERSION}</p></div>`; const f=a.querySelector('input'); f&&f.focus(); }
 function authMsg(t){ const m=$('authMsg'); if(m){ m.textContent=t; m.style.display=t?'block':'none'; } }
 async function busy(btn, fn){ btn.disabled=true; const t=btn.textContent; btn.textContent='처리 중…'; try{ await fn(); }catch(e){ console.error(e); authMsg('오류: '+e.message); } finally{ if(document.body.contains(btn)){ btn.disabled=false; btn.textContent=t; } } }
 const enterGo = id => `onkeydown="if(event.key==='Enter')document.getElementById('${id}').click()"`;
@@ -625,7 +626,7 @@ function showAdmin(){
   let old=null; try{ old=JSON.parse(localStorage.getItem(OLD_KEY)); }catch(e){}
   const hasOld = old && old.profiles && old.profiles.some(p=>p.tx&&p.tx.length);
   a.innerHTML = `<div class="card authbox" style="max-width:920px">
-   <div class="row between"><h2>🛠️ 관리자 모드</h2><button class="btn sub sm" onclick="adminLogout()">로그아웃</button></div>
+   <div class="row between"><h2>🛠️ 관리자 모드 <small class="muted" style="font-size:12px;font-weight:400">버전 ${APP_VERSION}</small></h2><button class="btn sub sm" onclick="adminLogout()">로그아웃</button></div>
    <div class="tip">🔒 관리자는 <b>아이디·비밀번호 생성, 아이디 삭제, 가족 관계·캘린더 색 지정</b>만 할 수 있습니다. 관리자에게는 어떤 가계부의 열쇠도 없어서 <b>누구의 가계부도 볼 수 없습니다.</b></div>
    <label>가족 이름<div class="row"><input id="adF" value="${esc(DB.family||'')}" placeholder="예: 행복한 우리집" style="flex:1"><button class="btn sub sm" onclick="adminSetFamily()">저장</button></div></label>
    <h3 style="margin:8px 0 0">👨‍👩‍👧‍👦 가족 아이디 (${DB.accounts.length}개)</h3>
@@ -1739,7 +1740,7 @@ function renderSettings(){
     <div class="form"><label>현재 비밀번호<input type="password" id="cpO"></label><label>새 비밀번호<input type="password" id="cpN"></label><label>새 비밀번호 확인<input type="password" id="cpN2"></label>
     <button class="btn" onclick="busy(this,changePw)">비밀번호 변경</button></div>
     ${isParent?`<div class="row" style="margin-top:10px"><button class="btn sub sm" onclick="busy(this,newRecovery)">복구 코드 새로 받기</button><span class="muted">복구 코드를 잃어버렸다면 새로 받아 적어두세요.</span></div>`:''}</div>`;
-  if(!isParent){ $('settings').innerHTML = `<div class="grid g2">${myCard}<div class="card"><h3>📌 알아두기</h3><ul style="line-height:1.9;margin:0"><li>내 용돈기입장은 <b>나와 엄마·아빠만</b> 볼 수 있어요.</li><li>비밀번호를 잊어버리면 엄마·아빠에게 초기화를 부탁하세요.</li><li>다 쓰면 꼭 오른쪽 위 <b>[로그아웃]</b>을 눌러요.</li></ul></div></div>`; return; }
+  if(!isParent){ $('settings').innerHTML = `${versionCard()}<div class="grid g2" style="margin-top:14px">${myCard}<div class="card"><h3>📌 알아두기</h3><ul style="line-height:1.9;margin:0"><li>내 용돈기입장은 <b>나와 엄마·아빠만</b> 볼 수 있어요.</li><li>비밀번호를 잊어버리면 엄마·아빠에게 초기화를 부탁하세요.</li><li>다 쓰면 꼭 오른쪽 위 <b>[로그아웃]</b>을 눌러요.</li></ul></div></div>`; return; }
   const famRows = DB.accounts.map(a=>{
     let st = a.mustChange?'<span class="tag var">첫 로그인 대기</span>':'<span class="tag sav">사용 중</span>';
     if(a.role==='kid'){ const con=parents().filter(q=>a.parentWraps?.[q.id]).map(q=>esc(q.name)); const miss=parents().filter(q=>!q.mustChange&&!a.parentWraps?.[q.id]).map(q=>esc(q.name));
@@ -1749,7 +1750,7 @@ function renderSettings(){
       : '<span class="muted">서로 볼 수 없음 🔒</span>';
     const relSel = `${relIcon(a)} ${relLabel(a)}`;
     return `<tr><td><b>${esc(a.name)}</b></td><td class="muted">${esc(a.username)}</td><td>${relSel}</td><td>${st}</td><td class="num">${btns}</td></tr>`; }).join('');
-  $('settings').innerHTML = `
+  $('settings').innerHTML = `${versionCard()}<div style="height:14px"></div>
   <div class="grid g2">
   <div class="card" style="grid-column:1/-1"><h3>👨‍👩‍👧‍👦 가족 계정 <span class="muted">— ${esc(DB.family)}</span></h3>
     <table><tr><th>이름</th><th>아이디</th><th>가족 관계</th><th>상태</th><th></th></tr>${famRows}</table>
@@ -1928,7 +1929,30 @@ async function installApp(){
     ? '📲 아이폰·아이패드에 앱 설치하기\n\n1. 사파리(Safari)로 이 화면을 엽니다\n2. 아래쪽 가운데 [공유 □↑] 버튼을 누릅니다\n3. 목록을 올려서 [홈 화면에 추가]를 누릅니다\n4. 오른쪽 위 [추가]를 누르면 💰 아이콘이 생겨요!'
     : '📲 앱 설치하기\n\n[안드로이드 크롬] 오른쪽 위 ⋮ 메뉴 → [앱 설치] 또는 [홈 화면에 추가]\n[컴퓨터 크롬·엣지] 주소창 오른쪽의 설치 아이콘(⊕) → [설치]\n\n설치하면 💰 아이콘으로 바로 열 수 있어요!');
 }
-if('serviceWorker' in navigator && isWeb()) addEventListener('load', ()=>navigator.serviceWorker.register('sw.js').catch(e=>console.warn('SW',e)));
+/* ---- 🔄 버전 표시 · 새 버전 자동 확인 ---- */
+let latestVersion=null;
+function versionCard(){ const newer = latestVersion && latestVersion!==APP_VERSION;
+  return `<div class="card"><div class="row between"><div><b>📦 앱 버전</b> <span class="tag">${APP_VERSION}</span> ${newer?`<span class="tag var">새 버전 ${esc(latestVersion)} 있음</span>`:latestVersion?'<span class="tag sav">최신 버전</span>':''}</div>
+   <div class="row"><button class="btn sub sm" onclick="checkUpdate(true)">🔄 새 버전 확인</button>${newer?'<button class="btn sm" onclick="applyUpdate()">지금 적용</button>':''}</div></div>
+   <p class="muted" style="margin:6px 0 0">가족 모두 같은 버전인지 여기서 확인할 수 있어요. 새 버전은 앱을 열 때 자동으로 확인합니다.</p></div>`; }
+async function checkUpdate(manual){
+  if(!isWeb()) { if(manual) alert('내려받은 파일로 열면 자동 업데이트가 되지 않습니다.\n웹 주소(또는 설치한 앱)로 열어 주세요.'); return; }
+  try{ const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'}); if(!r.ok) throw 0; latestVersion=(await r.json()).version; }catch(e){ if(manual) alert('인터넷 연결을 확인해 주세요.'); return; }
+  if(latestVersion!==APP_VERSION){
+    showBanner(`🔄 <b>새 버전(${esc(latestVersion)})</b>이 나왔어요. <button class="btn sm" onclick="applyUpdate()">지금 적용</button> <span class="muted">(로그인은 유지됩니다)</span>`);
+    if(!SES && !ADMIN && !isEditing() && !sessionStorage.getItem('ledgerUpdTried')) return applyUpdate();   // 로그인 전이면 바로 적용
+  } else { sessionStorage.removeItem('ledgerUpdTried'); if(manual) alert(`✅ 최신 버전(${APP_VERSION})을 쓰고 있어요.`); }
+  if(S.tab==='settings' && SES) renderSettings();
+}
+async function applyUpdate(){
+  sessionStorage.setItem('ledgerUpdTried','1');
+  try{ await saveChain; if(typeof cloudPush==='function') await cloudPush(); }catch(e){}
+  try{ const reg=await navigator.serviceWorker?.getRegistration(); if(reg){ await reg.update(); } const ks=await caches.keys(); await Promise.all(ks.map(k=>caches.delete(k))); }catch(e){}
+  location.reload();
+}
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') checkUpdate(false); });
+if(isWeb()) setTimeout(()=>checkUpdate(false),1500);
+if('serviceWorker' in navigator && isWeb()) addEventListener('load', ()=>navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(e=>console.warn('SW',e)));
 
 load();
 if(!window.crypto || !crypto.subtle){ document.body.innerHTML='<div style="padding:40px;font-size:18px">이 브라우저에서는 암호화 기능을 쓸 수 없습니다. 크롬 또는 엣지 최신 버전으로 열어주세요.</div>'; }
