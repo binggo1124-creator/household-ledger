@@ -88,6 +88,12 @@ svg text{font-family:inherit}
 .calside h4{margin:0 0 8px;font-size:14px}
 .evrow{background:#f9fafb;border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:13px}
 .calform{display:flex;flex-direction:column;gap:6px}
+.chip.multi{border-radius:0;margin-left:-4px;margin-right:-4px;padding-left:7px}
+.chip.multi.mstart{border-top-left-radius:4px;border-bottom-left-radius:4px;margin-left:0;padding-left:5px}
+.chip.multi.mend{border-top-right-radius:4px;border-bottom-right-radius:4px;margin-right:0}
+.fbox{border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:6px;background:#fafafa}
+.flbl{font-size:13px;font-weight:600}
+label.mini{font-size:12px;flex:1;min-width:130px}
 .chipdot{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:-1px}
 .calleg .lg{cursor:pointer;padding:2px 8px;border-radius:99px;background:#f3f4f6;color:var(--text)}
 .calleg .lg.off{opacity:.35;text-decoration:line-through}
@@ -583,6 +589,7 @@ const enterGo = id => `onkeydown="if(event.key==='Enter')document.getElementById
 function showLogin(){
   ADMIN=false;
   if(!DB.admin) return showAdminSetup();
+  if(!showLogin.tried){ showLogin.tried=true; if(sessionStorage.getItem(RESUME)){ authCard('<h2>🔓 다시 여는 중…</h2>'); tryResume().then(ok=>{ if(!ok) showLogin(); }); return; } }
   authCard(`<h2>💰 ${esc(DB.family||'우리 가족')} 재무 로드맵</h2><p class="muted">각자의 아이디로 로그인하세요.</p>
    ${DB.accounts.length?'':'<div class="tip">👋 처음 사용하시나요? <b>관리자 아이디(admin)</b>로 로그인해서 아빠·엄마·아들·딸 아이디를 먼저 만드세요.</div>'}
    <label>아이디<input id="lgU" autocomplete="username"></label>
@@ -607,6 +614,7 @@ async function checkAdminPw(pw){ return (await pwHash(pw, unb64(DB.admin.salt)))
 
 function showSetup(){ showLogin(); }
 function showAdmin(){
+  if(!ADMIN) sessionStorage.setItem(RESUME, JSON.stringify({admin:true, at:Date.now()}));
   ADMIN=true; $('app').style.display='none';
   const a=$('auth'); a.style.display='flex';
   const rows = DB.accounts.map(x=>`<tr><td>${relIcon(x)} <b>${esc(x.name)}</b></td><td class="muted">${esc(x.username)}</td>
@@ -668,7 +676,7 @@ async function adminChangePw(){
   const n=$('apN').value; if(n.length<6) return alert('관리자 비밀번호는 6자 이상이어야 합니다.'); if(n!==$('apN2').value) return alert('새 비밀번호 확인이 일치하지 않습니다.');
   await setAdminPw(n); persist(); authMsg(''); alert('관리자 비밀번호를 바꿨습니다.');
 }
-function adminLogout(){ ADMIN=false; showLogin(); }
+function adminLogout(){ ADMIN=false; clearResume(); showLogin(); }
 
 async function doLogin(){
   const u=$('lgU').value.trim(), pw=$('lgP').value;
@@ -743,7 +751,7 @@ async function doRecover(){
   const code=genCode(); acc.wrapRec=await wrapPw(dek,normCode(code)); persist();
   showRecoveryCode(code, ()=>startSession(acc,dek), acc);
 }
-async function startSession(acc, dek, priv){
+async function startSession(acc, dek, priv, restore){
   if(acc.role==='parent' && !priv) priv=await loadPriv(dek,acc.privEnc);
   const data={...newProfile(), ...await decData(dek,acc.data)};
   SES={acc,dek,priv,data,kids:{}};
@@ -752,10 +760,35 @@ async function startSession(acc, dek, priv){
   VIEW={acc,data,readOnly:false};
   persist();
   $('auth').style.display='none'; $('app').style.display='block';
-  S.tab='dash'; boot();
-  if(!data.tx.length && acc.role==='parent' && DB.accounts.length===1) go('help');
+  if(restore){ if(restore.month) S.month=restore.month; S.tab=restore.tab||'dash'; } else S.tab='dash';
+  boot();
+  if(!restore) saveResume(acc,dek);
+  if(!restore && !data.tx.length && acc.role==='parent' && DB.accounts.length===1) go('help');
 }
+/* ---- 새로고침해도 로그인 유지 (같은 창에서만, 10분 미사용 시 만료, 앱을 닫으면 사라짐) ----
+   - 열쇠 원본은 저장하지 않고, 이 기기에서 꺼낼 수 없는 임시 열쇠로 한 번 더 잠가 둠 */
+const RESUME='ledgerResume';
+async function idbPut(k,v){ const d=await idb(); return new Promise(r=>{const t=d.transaction('h','readwrite'); t.objectStore('h').put(v,k); t.oncomplete=r; t.onerror=r;}); }
+async function idbGetK(k){ const d=await idb(); return new Promise(r=>{const q=d.transaction('h').objectStore('h').get(k); q.onsuccess=()=>r(q.result); q.onerror=()=>r(null);}); }
+async function idbDel(k){ try{ const d=await idb(); return new Promise(r=>{const t=d.transaction('h','readwrite'); t.objectStore('h').delete(k); t.oncomplete=r; t.onerror=r;}); }catch(e){} }
+async function saveResume(acc, dek){
+  try{ const sk=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']); await idbPut('sesskey',sk);
+    const w=await aesEnc(sk, await rawOf(dek)); sessionStorage.setItem(RESUME, JSON.stringify({accId:acc.id, ...w, at:Date.now()})); }catch(e){ console.warn('resume save',e); }
+}
+function touchResume(){ try{ const r=JSON.parse(sessionStorage.getItem(RESUME)||'null'); if(!r) return; r.at=Date.now(); r.tab=S.tab; r.month=S.month; sessionStorage.setItem(RESUME,JSON.stringify(r)); }catch(e){} }
+function clearResume(){ sessionStorage.removeItem(RESUME); idbDel('sesskey'); }
+async function tryResume(){
+  let r=null; try{ r=JSON.parse(sessionStorage.getItem(RESUME)||'null'); }catch(e){}
+  if(!r) return false;
+  if(Date.now()-(r.at||0) > 10*60*1000){ clearResume(); return false; }
+  if(r.admin){ showAdmin(); return true; }
+  const acc=DB.accounts.find(a=>a.id===r.accId); if(!acc || acc.mustChange){ clearResume(); return false; }
+  try{ const sk=await idbGetK('sesskey'); if(!sk) throw 0; const dek=await importDEK(await aesDec(sk,r));
+    await startSession(acc,dek,null,{tab:r.tab, month:r.month}); return true; }catch(e){ clearResume(); return false; }
+}
+let lastTouch=0; ['click','keydown','touchstart'].forEach(e=>addEventListener(e,()=>{ if(Date.now()-lastTouch>15000){ lastTouch=Date.now(); touchResume(); } },{passive:true}));
 async function logout(silent){
+  clearResume();
   await saveChain; SES=null; VIEW=null; pending=null; S.calEdit=null; S.calHide=[]; hideBanner();
   ['dash','fixed','budget','debt','asset','goal','analysis','roadmap','stash','kplan','kbank','kgoal','settings','help'].forEach(id=>{ const e=$(id); if(e) e.innerHTML=''; });
   $('txTable').innerHTML='';
@@ -968,11 +1001,20 @@ function occurrences(ev, from, to){
     let s=`${y}-${md}`; if(md==='02-29' && daysInMonth(`${y}-02`)===28) s=`${y}-02-28`; if(s>=start&&s>=from&&s<=end) out.push(s); } }
   return out.filter(s=>!(ev.exdates||[]).includes(s));
 }
-function eventsInRange(from,to){ // [{ev,date}] 시간순
+const evDays = ev => ev.endDate && ev.endDate>ev.date ? Math.round((parseD(ev.endDate)-parseD(ev.date))/864e5)+1 : 1;
+const plusDays = (s,k) => { const d=parseD(s); d.setDate(d.getDate()+k); return ymd(d); };
+const fmtMD = s => `${+s.slice(5,7)}/${+s.slice(8)}`;
+function eventsInRange(from,to){ // [{ev,date,start,idx,days}] 여러 날 일정은 날마다 펼쳐서 돌려줌
   const hide=S.calHide||[]; const list=[];
-  calEvents().forEach(ev=>{ if(hide.includes(ev.owner)) return; occurrences(ev,from,to).forEach(d=>list.push({ev,date:d})); });
-  return list.sort((a,b)=>(a.date+(a.ev.time||'00:00')).localeCompare(b.date+(b.ev.time||'00:00')));
+  calEvents().forEach(ev=>{ if(hide.includes(ev.owner)) return; const n=evDays(ev);
+    occurrences(ev, plusDays(from,-(n-1)), to).forEach(st=>{ for(let i=0;i<n;i++){ const d=plusDays(st,i); if(d>=from && d<=to) list.push({ev,date:d,start:st,idx:i,days:n}); } }); });
+  return list.sort((a,b)=>(a.date+(a.days>1?'0':'1')+(a.ev.time||'00:00')).localeCompare(b.date+(b.days>1?'0':'1')+(b.ev.time||'00:00')));
 }
+function occLabel(o){ return o.days>1? `${fmtMD(o.start)}~${fmtMD(plusDays(o.start,o.days-1))} (${o.days}일)` : ''; }
+function chipHtml(o){ const col=accColor(accById(o.ev.owner)), multi=o.days>1, rep=o.ev.repeat&&o.ev.repeat!=='none';
+  const dow=parseD(o.date).getDay(), showTitle = !multi || o.idx===0 || dow===0;
+  const cls = multi? `chip multi ${o.idx===0?'mstart':''} ${o.idx===o.days-1?'mend':''}` : 'chip';
+  return `<span class="${cls}" style="background:${col}" title="${esc(o.ev.title)}${multi?' · '+occLabel(o):''}">${showTitle?`${rep?'🔁':''}${o.ev.time&&o.idx===0?o.ev.time+' ':''}${esc(o.ev.title)}${multi&&o.idx>0?' (계속)':''}`:'&nbsp;'}</span>`; }
 function renderCalendar(){
   const box=$('calBox'); if(!box) return;
   const m=S.calM||(S.calM=todayStr().slice(0,7)), [Y,M]=m.split('-').map(Number), today=todayStr();
@@ -984,14 +1026,16 @@ function renderCalendar(){
   const cells=days.map(d=>{ const ev=byDay[d]||[], hol=HOLIDAYS[d.slice(5)], dow=parseD(d).getDay();
     return `<div class="cell ${ym(d)!==m?'other':''} ${d===today?'today':''} ${d===sel?'sel':''}" onclick="calPick('${d}')">
       <span class="dn ${dow===0||hol?'sun':dow===6?'sat':''}">${+d.slice(8)}</span>${hol?`<span class="hol">${hol}</span>`:''}
-      ${ev.slice(0,3).map(o=>`<span class="chip" style="background:${accColor(accById(o.ev.owner))}" title="${esc(o.ev.title)}">${o.ev.repeat&&o.ev.repeat!=='none'?'🔁':''}${o.ev.time?o.ev.time+' ':''}${esc(o.ev.title)}</span>`).join('')}
+      ${ev.slice(0,3).map(chipHtml).join('')}
       ${ev.length>3?`<span class="more">+${ev.length-3}개</span>`:''}</div>`; }).join('');
-  const dayList=(byDay[sel]||eventsInRange(sel,sel)).map(o=>{ const a=accById(o.ev.owner), mine=o.ev.owner===me.id;
+  const dayList=(byDay[sel]||eventsInRange(sel,sel)).map(o=>{ const a=accById(o.ev.owner), mine=o.ev.owner===me.id, rep=o.ev.repeat&&o.ev.repeat!=='none';
     return `<div class="evrow" style="border-left:4px solid ${accColor(a)}"><div class="row between"><b>${o.ev.time?o.ev.time+' · ':''}${esc(o.ev.title)}</b><span class="muted">${a?relIcon(a)+' '+esc(a.name):'(삭제된 아이디)'}</span></div>
-      ${o.ev.repeat&&o.ev.repeat!=='none'?`<div class="muted">🔁 ${REPEAT_LABEL[o.ev.repeat]} 반복${o.ev.until?` (~${o.ev.until})`:''}</div>`:''}${o.ev.memo?`<div class="muted">${esc(o.ev.memo)}</div>`:''}
-      ${mine?`<div class="row" style="margin-top:4px"><button class="btn sub sm" onclick="calEdit('${o.ev.id}')">수정</button>${o.ev.repeat&&o.ev.repeat!=='none'?`<button class="btn sub sm" onclick="calDel('${o.ev.id}','${o.date}')">이 날만 삭제</button><button class="btn sub sm" onclick="calDel('${o.ev.id}')">반복 전체 삭제</button>`:`<button class="btn sub sm" onclick="calDel('${o.ev.id}')">삭제</button>`}</div>`:''}</div>`; }).join('') || '<p class="muted">일정이 없습니다.</p>';
-  const up=eventsInRange(today, (()=>{const d=parseD(today); d.setDate(d.getDate()+13); return ymd(d);})()).slice(0,8);
+      ${o.days>1?`<div class="muted">📆 ${occLabel(o)} 중 ${o.idx+1}일째</div>`:''}
+      ${rep?`<div class="muted">🔁 ${REPEAT_LABEL[o.ev.repeat]} 반복${o.ev.until?` (~${o.ev.until})`:''}</div>`:''}${o.ev.memo?`<div class="muted">${esc(o.ev.memo)}</div>`:''}
+      ${mine?`<div class="row" style="margin-top:4px"><button class="btn sub sm" onclick="calEdit('${o.ev.id}')">수정</button>${rep?`<button class="btn sub sm" onclick="calDel('${o.ev.id}','${o.start}')">${o.days>1?'이번 회차만 삭제':'이 날만 삭제'}</button><button class="btn sub sm" onclick="calDel('${o.ev.id}')">반복 전체 삭제</button>`:`<button class="btn sub sm" onclick="calDel('${o.ev.id}')">삭제</button>`}</div>`:''}</div>`; }).join('') || '<p class="muted">일정이 없습니다.</p>';
+  const seen=new Set(); const up=eventsInRange(today, plusDays(today,13)).filter(o=>{ const k=o.ev.id+'@'+o.start; if(seen.has(k)) return false; seen.add(k); return true; }).slice(0,8);
   const e = S.calEdit? calEvents().find(x=>x.id===S.calEdit) : null;
+  const repNow = e? (e.repeat||'none') : 'none';
   box.innerHTML = `
    <div class="row between"><h3 style="margin:0">📅 가족 캘린더</h3>
     <div class="row"><button class="btn sub sm" onclick="calMove(-1)">◀</button><b style="font-size:16px;min-width:110px;text-align:center">${Y}년 ${M}월</b><button class="btn sub sm" onclick="calMove(1)">▶</button><button class="btn sub sm" onclick="S.calM=todayStr().slice(0,7);S.calDay=todayStr();renderCalendar()">오늘</button></div></div>
@@ -1002,16 +1046,19 @@ function renderCalendar(){
      <h4>${+sel.slice(5,7)}월 ${+sel.slice(8)}일 (${'일월화수목금토'[parseD(sel).getDay()]}) 일정</h4>${dayList}
      <h4 style="margin-top:14px">${e?'✏️ 일정 수정':'+ 내 일정 추가'} <span class="chipdot" style="background:${accColor(me)}"></span></h4>
      <div class="calform">
-      <input id="ceT" placeholder="제목 (예: 민준 학원, 결혼기념일)" value="${e?esc(e.title):''}">
-      <div class="row"><input type="date" id="ceD" value="${e?e.date:sel}" style="flex:1"><input type="time" id="ceTm" value="${e?e.time||'':''}" style="flex:1"></div>
-      <div class="row"><select id="ceR" style="flex:1">${Object.entries(REPEAT_LABEL).map(([k,v])=>`<option value="${k}" ${(e?e.repeat:'none')===k?'selected':''}>${v}</option>`).join('')}</select>
-       <label style="flex:1;flex-direction:row;align-items:center;gap:4px">까지<input type="date" id="ceU" value="${e?e.until||'':''}" style="flex:1" title="비워두면 계속 반복"></label></div>
+      <input id="ceT" placeholder="제목 (예: 가족 여행, 민준 학원)" value="${e?esc(e.title):''}">
+      <div class="fbox"><div class="flbl">📆 날짜</div>
+       <div class="row"><label class="mini">시작일<input type="date" id="ceD" value="${e?e.date:sel}"></label><label class="mini"><span>종료일 <small class="muted">(하루면 비워두기)</small></span><input type="date" id="ceE" value="${e?e.endDate||'':''}"></label></div>
+       <label class="mini"><span>시간 <small class="muted">(선택)</small></span><input type="time" id="ceTm" value="${e?e.time||'':''}"></label></div>
+      <div class="fbox"><div class="flbl">🔁 반복</div>
+       <select id="ceR" onchange="$('ceUW').style.display=this.value==='none'?'none':''">${Object.entries(REPEAT_LABEL).map(([k,v])=>`<option value="${k}" ${repNow===k?'selected':''}>${v}</option>`).join('')}</select>
+       <label class="mini" id="ceUW" style="display:${repNow==='none'?'none':''}"><span>반복이 끝나는 날 <small class="muted">(비워두면 계속 반복)</small></span><input type="date" id="ceU" value="${e?e.until||'':''}"></label></div>
       <input id="ceM" placeholder="메모 (선택)" value="${e?esc(e.memo||''):''}">
       <div class="row"><button class="btn" id="ceBtn" onclick="calSave()">${e?'수정 저장':'추가'}</button>${e?'<button class="btn sub" onclick="S.calEdit=null;renderCalendar()">취소</button>':''}</div>
-      <p class="muted" style="margin:0">🔁 매월·매년 반복을 고르면 다음 달·내년에도 자동으로 표시됩니다. (생일·기념일은 ‘매년’, 용돈날·학원비는 ‘매월’)</p>
+      <p class="muted" style="margin:0">📆 여행·캠프처럼 <b>여러 날</b> 일정은 종료일을 넣으면 그 기간이 모두 표시됩니다.<br>🔁 생일·기념일은 ‘매년’, 용돈날·학원비는 ‘매월’을 고르면 자동으로 표시됩니다.</p>
      </div>
      <h4 style="margin-top:14px">⏰ 앞으로 2주 일정</h4>
-     ${up.map(o=>`<div class="muted" style="margin:3px 0"><span class="chipdot" style="background:${accColor(accById(o.ev.owner))}"></span> ${o.date.slice(5).replace('-','/')} ${o.ev.time||''} <b style="color:var(--text)">${esc(o.ev.title)}</b></div>`).join('')||'<p class="muted">예정된 일정이 없습니다.</p>'}
+     ${up.map(o=>`<div class="muted" style="margin:3px 0"><span class="chipdot" style="background:${accColor(accById(o.ev.owner))}"></span> ${o.days>1?occLabel(o):fmtMD(o.start)} ${o.ev.time||''} <b style="color:var(--text)">${esc(o.ev.title)}</b></div>`).join('')||'<p class="muted">예정된 일정이 없습니다.</p>'}
     </div></div>
    <p class="muted" style="margin:8px 0 0">📌 캘린더는 가족 모두가 함께 봅니다 (가계부와 달리 암호화되지 않으니 비밀번호·계좌번호 같은 민감한 내용은 적지 마세요). 수정·삭제는 일정을 만든 본인만 할 수 있습니다.</p>`;
 }
@@ -1020,16 +1067,22 @@ function calPick(d){ S.calDay=d; if(ym(d)!==S.calM) S.calM=ym(d); renderCalendar
 function calToggle(id){ S.calHide=S.calHide||[]; S.calHide = S.calHide.includes(id)? S.calHide.filter(x=>x!==id) : [...S.calHide,id]; renderCalendar(); }
 function calEdit(id){ S.calEdit=id; renderCalendar(); $('ceT').focus(); }
 function calSave(){
-  const title=$('ceT').value.trim(), date=$('ceD').value; if(!title||!date) return alert('제목과 날짜를 입력하세요.');
+  const title=$('ceT').value.trim(), date=$('ceD').value; if(!title||!date) return alert('제목과 시작일을 입력하세요.');
+  let endDate=$('ceE').value; if(endDate===date) endDate='';
+  if(endDate && endDate<date) return alert('종료일이 시작일보다 빠릅니다.');
+  const n = endDate? Math.round((parseD(endDate)-parseD(date))/864e5)+1 : 1;
+  if(n>366) return alert('한 일정은 최대 1년(366일)까지 넣을 수 있어요.');
   const repeat=$('ceR').value, until=repeat==='none'?'':$('ceU').value;
-  if(until && until<date) return alert('반복 종료일이 시작일보다 빠릅니다.');
-  const data={title,date,time:$('ceTm').value,repeat,until,memo:$('ceM').value.trim()};
+  if(until && until<date) return alert('반복이 끝나는 날이 시작일보다 빠릅니다.');
+  if(repeat==='weekly' && n>7) return alert('매주 반복하는 일정은 7일보다 길 수 없어요.');
+  if(repeat==='monthly' && n>28) return alert('매월 반복하는 일정은 28일보다 길 수 없어요.');
+  const data={title,date,endDate,time:$('ceTm').value,repeat,until,memo:$('ceM').value.trim()};
   if(S.calEdit){ const ev=calEvents().find(x=>x.id===S.calEdit); if(ev && ev.owner===SES.acc.id) Object.assign(ev,data); S.calEdit=null; }
   else calEvents().push({id:uid(),owner:SES.acc.id,createdAt:todayStr(),exdates:[],...data});
   S.calDay=date; S.calM=ym(date); persist(); renderCalendar();
 }
-function calDel(id, onlyDate){ const ev=calEvents().find(x=>x.id===id); if(!ev||ev.owner!==SES.acc.id) return;
-  if(onlyDate){ if(!confirm(`${onlyDate} 하루만 삭제할까요? (다른 날 반복은 유지)`)) return; ev.exdates=[...(ev.exdates||[]),onlyDate]; }
+function calDel(id, onlyStart){ const ev=calEvents().find(x=>x.id===id); if(!ev||ev.owner!==SES.acc.id) return; const n=evDays(ev);
+  if(onlyStart){ if(!confirm(n>1? `${fmtMD(onlyStart)}~${fmtMD(plusDays(onlyStart,n-1))} 이번 회차만 삭제할까요? (다른 반복은 유지)` : `${onlyStart} 하루만 삭제할까요? (다른 날 반복은 유지)`)) return; ev.exdates=[...(ev.exdates||[]),onlyStart]; }
   else { if(!confirm(`'${ev.title}' 일정을 ${ev.repeat&&ev.repeat!=='none'?'반복 전체 ':''}삭제할까요?`)) return; DB.calendar=calEvents().filter(x=>x.id!==id); }
   if(S.calEdit===id) S.calEdit=null; persist(); renderCalendar(); }
 
@@ -1805,7 +1858,7 @@ function renderHelp(){
 /* =========================================================
    부팅 · 내비게이션
    ========================================================= */
-function go(tab){ S.tab=tab; render(); window.scrollTo(0,0); }
+function go(tab){ S.tab=tab; render(); window.scrollTo(0,0); touchResume(); }
 function tabsNow(){ if(VIEW.readOnly) return TABS_VIEWKID; if(isKid()) return TABS_KID; return isDad(SES.acc)? TABS_ADULT : TABS_ADULT.filter(t=>t[0]!=='stash'); }
 function render(){
   const tabs = tabsNow(); if(!tabs.some(t=>t[0]===S.tab)) S.tab='dash';
