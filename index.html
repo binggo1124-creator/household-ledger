@@ -20,6 +20,7 @@ header .grow{flex:1}
 nav{display:flex;flex-wrap:wrap;gap:4px;padding:8px 20px;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:54px;z-index:9}
 nav button{border:0;background:none;padding:8px 12px;border-radius:8px;font-size:14px;cursor:pointer;color:var(--sub)}
 nav button.on{background:#111827;color:#fff}
+nav button .ni{margin-right:4px}
 main{max-width:1200px;margin:0 auto;padding:20px}
 section{display:none}section.on{display:block}
 .grid{display:grid;gap:14px}
@@ -125,10 +126,38 @@ label.mini{font-size:12px;flex:1;min-width:0}
   body{font-size:14px}
   header{position:static;padding:8px 12px;gap:6px}
   header h1{font-size:15px;width:100%;margin:0}
+  header .grow{display:none}
+  header .btn.sm{padding:5px 8px;font-size:12px}
+  #viewWrap select{max-width:52vw}
+  tr.txday td{background:#f3f4f6;padding:6px 8px;font-size:13px}
+  tr.txm td{padding:8px 6px;vertical-align:top}
+  tr.txm td.num{width:1%;white-space:nowrap}
   header label{font-size:12px} header select,header input{padding:4px 6px;font-size:13px}
   #saveState,#cloudState{display:none}
-  nav{top:0;flex-wrap:nowrap;overflow-x:auto;padding:6px 8px;-webkit-overflow-scrolling:touch}
-  nav button{white-space:nowrap;padding:8px 10px;font-size:13px}
+  /* 메뉴: 옆으로 밀지 않고 한눈에 보이는 버튼판 */
+  nav{position:static;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:6px 8px}
+  nav button{display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 2px;font-size:11.5px;line-height:1.25;white-space:normal;word-break:keep-all;text-align:center;border:1px solid var(--line);background:#fff;color:var(--text)}
+  nav button .ni{font-size:19px;line-height:1.1;margin:0}
+  nav button.on{border-color:#111827}
+  /* 입력칸: 화면 폭에 맞춤 */
+  .form>*{min-width:0}
+  .form label input,.form label select,.form input,.form select{width:100%;box-sizing:border-box;min-width:0}
+  .row>input,.row>select{min-width:0;flex:1 1 120px}
+  .card{overflow-x:visible}
+  /* 넓은 표 → 한 줄씩 카드 */
+  table.mcard,table.mcard tbody,table.mcard tr,table.mcard td{display:block;width:100%;box-sizing:border-box}
+  table.mcard tr.mhead{display:none}
+  table.mcard tr{border:1px solid var(--line);border-radius:10px;padding:6px 10px;margin:8px 0;background:#fff}
+  table.mcard tr.mgroup{border:0;background:none;padding:4px 0;margin:10px 0 0}
+  table.mcard td{border:0;padding:3px 0;display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:right;white-space:normal}
+  table.mcard td[data-label]::before{content:attr(data-label);color:var(--sub);font-size:12px;text-align:left;flex:none;max-width:45%}
+  table.mcard td:not([data-label]),table.mcard td[data-label=""]{justify-content:flex-end}
+  table.mcard td[data-label=""]::before{content:none}
+  table.mcard td:empty{display:none}
+  table.mcard td:first-child{font-weight:600;justify-content:flex-start;text-align:left}
+  table.mcard td:first-child::before{content:none}
+  table.mcard td input{max-width:60%}
+  table.mcard td > div{margin-left:auto}
   main{padding:10px}
   .card{padding:12px}
   .g4{grid-template-columns:1fr 1fr}.g2{grid-template-columns:1fr}
@@ -238,7 +267,7 @@ header{padding-top:max(12px,env(safe-area-inset-top))}#auth{padding-top:max(20px
 
 <script>
 "use strict";
-const APP_VERSION = '2026.12.24';   // ⚠️ 고칠 때마다 version.json 과 함께 올립니다
+const APP_VERSION = '2026.12.24-2';   // ⚠️ 고칠 때마다 version.json 과 함께 올립니다
 /* =========================================================
    기본 설정 · 분류
    ========================================================= */
@@ -1247,7 +1276,7 @@ function renderKidBank(){
    ${ro?'':`<div class="card"><h3>🐷 저금하기 / 꺼내기</h3>
     <div class="form">
      <label>날짜<input type="date" id="kbD" value="${todayStr()}"></label>
-     <label>무엇을<select id="kbT"><option value="in">🐷 저금하기 (지갑 → 저금통)</option><option value="out">💸 꺼내기 (저금통 → 지갑)</option></select></label>
+     <label>무엇을<select id="kbT"><option value="in">🐷 저금하기</option><option value="out">💸 꺼내기</option></select></label>
      <label>어느 저금통<select id="kbG">${pots.map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select></label>
      <label>금액<input id="kbA" inputmode="numeric" onblur="fmtInput(this)" ${enterGo('kbBtn')}></label>
      <label style="grid-column:span 2">메모<input id="kbM" placeholder="예: 용돈 받고 먼저 저금" ${enterGo('kbBtn')}></label>
@@ -1359,6 +1388,19 @@ function renderTxList(){
     html+=`<tr><td class="muted">${t.date.slice(8)}일</td><td>${tag}</td><td>${esc(t.cat)}</td><td>${esc(t.memo||'')}</td><td class="muted">${esc(t.method||'')}</td><td class="num ${t.kind==='income'?'inc':t.kind==='saving'?'sav':'exp'}">${won(t.amount)}</td>
       <td class="num">${VIEW.readOnly?'':`<button class="btn sub sm" onclick="editTx('${t.id}')">수정</button> <button class="btn sub sm" onclick="delTx('${t.id}')">삭제</button>`}</td></tr>`;
   });
+  if(isNarrow()){ // 📱 휴대폰: 한 줄 두 단 목록 (옆으로 넘기지 않음)
+    html=''; last='';
+    L.forEach(t=>{
+      if(t.date!==last){ last=t.date; const ds=L.filter(x=>x.date===t.date&&x.kind==='expense').reduce((a,x)=>a+x.amount,0);
+        html+=`<tr class="txday"><td><b>${+t.date.slice(5,7)}/${+t.date.slice(8)} (${dow[parseD(t.date).getDay()]})</b></td><td class="num muted">지출 ${won(ds)}</td></tr>`; }
+      const tag = t.kind==='income'?`<span class="tag inc">${isKid()?'받음':'수입'}</span>`:t.kind==='saving'?'<span class="tag sav">저축</span>':`<span class="tag ${t.nature==='fixed'?'fix':'var'}">${isKid()?'씀':(t.nature==='fixed'?'고정':'변동')}</span>`;
+      html+=`<tr class="txm"><td>${tag} <b>${esc(t.cat)}</b>${t.memo||(!isKid()&&t.method)?`<div class="muted" style="font-size:12px;margin-top:2px">${esc(t.memo||'')}${t.memo&&t.method&&!isKid()?' · ':''}${isKid()?'':esc(t.method||'')}</div>`:''}</td>
+        <td class="num"><b class="${t.kind==='income'?'inc':t.kind==='saving'?'sav':'exp'}">${won(t.amount)}</b>${VIEW.readOnly?'':`<div style="margin-top:3px"><button class="btn sub sm" onclick="editTx('${t.id}')" aria-label="수정">✏️</button> <button class="btn sub sm" onclick="delTx('${t.id}')" aria-label="삭제">🗑️</button></div>`}</td></tr>`;
+    });
+    if(!L.length) html='<tr><td class="muted" style="padding:20px;text-align:center">이 달의 기록이 없습니다. 위에서 첫 기록을 해보세요!</td></tr>';
+    $('txTable').innerHTML=html; $('txTable').dataset.nocard='1'; return;
+  }
+  delete $('txTable').dataset.nocard;
   if(!L.length) html+='<tr><td colspan="7" class="muted" style="padding:20px;text-align:center">이 달의 기록이 없습니다. 위에서 첫 기록을 해보세요!</td></tr>';
   $('txTable').innerHTML=html;
 }
@@ -1906,7 +1948,7 @@ function go(tab){ S.tab=tab; render(); window.scrollTo(0,0); touchResume(); }
 function tabsNow(){ if(VIEW.readOnly) return TABS_VIEWKID; if(isKid()) return TABS_KID; return isDad(SES.acc)? TABS_ADULT : TABS_ADULT.filter(t=>t[0]!=='stash'); }
 function render(){
   const tabs = tabsNow(); if(!tabs.some(t=>t[0]===S.tab)) S.tab='dash';
-  $('nav').innerHTML = tabs.map(([k,l])=>`<button class="${S.tab===k?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
+  $('nav').innerHTML = tabs.map(([k,l])=>{ const sp=l.indexOf(' '); return `<button class="${S.tab===k?'on':''}" onclick="go('${k}')"><span class="ni">${l.slice(0,sp)}</span><span>${l.slice(sp+1)}</span></button>`; }).join('');
   document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===S.tab));
   $('viewNote').style.display = VIEW.readOnly?'block':'none';
   $('viewNote').innerHTML = VIEW.readOnly? `👀 <b>${esc(VIEW.acc.name)}</b>의 용돈기입장을 보고 있습니다 (읽기 전용). <a href="#" onclick="switchView(SES.acc.id);return false">내 가계부로 돌아가기</a>`:'';
@@ -1935,6 +1977,25 @@ $('fCat').onchange=syncNature;
 $('fAmt').addEventListener('blur',e=>fmtInput(e.target));
 ['fAmt','fMemo'].forEach(id=>$(id).addEventListener('keydown',e=>{ if(e.key==='Enter') saveTx(); }));
 const imp=document.createElement('input'); imp.type='file'; imp.accept='.json'; imp.id='importFile'; imp.style.display='none'; imp.onchange=e=>{ if(e.target.files[0]) importJSON(e.target.files[0]); e.target.value=''; }; document.body.appendChild(imp);
+
+/* ---- 📱 휴대폰: 화면보다 넓은 표는 한 줄씩 카드로 ---- */
+const isNarrow = () => matchMedia('(max-width:760px)').matches;
+function cardifyTables(){
+  document.querySelectorAll('main table').forEach(t=>{
+    if(!isNarrow()){ t.classList.remove('mcard'); return; }
+    if(t.classList.contains('mcard') || !t.offsetParent || t.dataset.nocard) return;
+    const box=t.parentElement; const squeezed=[...(t.rows[0]?.cells||[])].some(c=>c.textContent.trim() && c.clientWidth<46);
+    if(!squeezed && t.scrollWidth <= box.clientWidth+2 && t.getBoundingClientRect().right <= document.documentElement.clientWidth+2) return;
+    const rows=[...t.rows]; const head=rows.find(r=>r.querySelector('th')); if(!head) return;
+    const labels=[...head.cells].map(c=>c.textContent.trim());
+    head.classList.add('mhead');
+    rows.forEach(r=>{ if(r===head) return; if(r.cells.length===1 || [...r.cells].some(c=>c.colSpan>1)){ r.classList.add('mgroup'); return; }
+      let i=0; [...r.cells].forEach(c=>{ c.dataset.label = labels[i]||''; i+=c.colSpan||1; }); });
+    t.classList.add('mcard');
+  });
+}
+let cardTimer=null; new MutationObserver(()=>{ clearTimeout(cardTimer); cardTimer=setTimeout(cardifyTables,30); }).observe(document.querySelector('main'),{childList:true,subtree:true});
+let wasNarrow=null; addEventListener('resize',()=>{ document.querySelectorAll('table.mcard').forEach(t=>t.classList.remove('mcard')); const n=isNarrow(); if(wasNarrow!==null && n!==wasNarrow && SES && S.tab==='tx') renderTxList(); wasNarrow=n; cardifyTables(); });
 
 /* =========================================================
    📲 앱 설치 (PWA): 홈 화면 아이콘으로 실행
