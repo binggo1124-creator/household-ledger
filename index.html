@@ -93,7 +93,12 @@ svg text{font-family:inherit}
 .chip.multi.mend{border-top-right-radius:4px;border-bottom-right-radius:4px;margin-right:0}
 .fbox{border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:6px;background:#fafafa}
 .flbl{font-size:13px;font-weight:600}
-label.mini{font-size:12px;flex:1;min-width:130px}
+label.mini{font-size:12px;flex:1;min-width:0}
+.fbox .row{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:end}
+.fbox input[type=date],.fbox input[type=time],.fbox select{width:100%;height:44px;box-sizing:border-box;margin:0;line-height:normal;-webkit-appearance:none;appearance:none;background:#fff}
+.fbox select{-webkit-appearance:auto;appearance:auto}
+.fbox input[type=date]::-webkit-date-and-time-value,.fbox input[type=time]::-webkit-date-and-time-value{text-align:left}
+@media(max-width:330px){.fbox .row{grid-template-columns:1fr}}
 .chipdot{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:-1px}
 .calleg .lg{cursor:pointer;padding:2px 8px;border-radius:99px;background:#f3f4f6;color:var(--text)}
 .calleg .lg.off{opacity:.35;text-decoration:line-through}
@@ -233,7 +238,7 @@ header{padding-top:max(12px,env(safe-area-inset-top))}#auth{padding-top:max(20px
 
 <script>
 "use strict";
-const APP_VERSION = '2026.12.21-2';   // ⚠️ 고칠 때마다 version.json 과 함께 올립니다
+const APP_VERSION = '2026.12.24';   // ⚠️ 고칠 때마다 version.json 과 함께 올립니다
 /* =========================================================
    기본 설정 · 분류
    ========================================================= */
