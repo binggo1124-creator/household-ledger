@@ -87,6 +87,8 @@ svg text{font-family:inherit}
 .chip{display:block;margin-top:2px;padding:1px 5px;border-radius:4px;color:#fff;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .more{font-size:11px;color:var(--sub)}
 .calside h4{margin:0 0 8px;font-size:14px}
+.lunar{font-size:12px;font-weight:500;color:#6b7280;background:#f3f4f6;border-radius:99px;padding:2px 8px;margin-left:4px;white-space:nowrap}
+.calside .hol{font-size:12px;color:#dc2626;font-weight:600}
 .evrow{background:#f9fafb;border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:13px}
 .calform{display:flex;flex-direction:column;gap:6px}
 .chip.multi{border-radius:0;margin-left:-4px;margin-right:-4px;padding-left:7px}
@@ -267,7 +269,7 @@ header{padding-top:max(12px,env(safe-area-inset-top))}#auth{padding-top:max(20px
 
 <script>
 "use strict";
-const APP_VERSION = '2026.12.25';   // ⚠️ 고칠 때마다 version.json 과 함께 올립니다
+const APP_VERSION = '2026.12.25-2';   // ⚠️ 고칠 때마다 version.json 과 함께 올립니다
 /* =========================================================
    기본 설정 · 분류
    ========================================================= */
@@ -1020,6 +1022,21 @@ function txRow(t){
 const CAL_COLORS = {dad:'#2563eb', mom:'#db2777', son:'#16a34a', daughter:'#ea580c'};
 const REPEAT_LABEL = {none:'반복 안 함', weekly:'매주', monthly:'매월', yearly:'매년'};
 const HOLIDAYS = {'01-01':'신정','03-01':'삼일절','05-05':'어린이날','06-06':'현충일','08-15':'광복절','10-03':'개천절','10-09':'한글날','12-25':'성탄절'};
+// 🌙 음력 (브라우저 내장 한국 음력 달력 'dangi' 사용, 윤달 포함)
+const LUNAR_FMT = (()=>{ for(const c of ['dangi','chinese']){ try{ const f=new Intl.DateTimeFormat('ko-KR-u-ca-'+c,{month:'numeric',day:'numeric',timeZone:'Asia/Seoul'}); if(f.resolvedOptions().calendar===c) return f; }catch(e){} } return null; })();
+const lunarCache = new Map();
+function lunarOf(ds){ if(!LUNAR_FMT) return null; if(lunarCache.has(ds)) return lunarCache.get(ds);
+  const [y,m,d]=ds.split('-').map(Number); let r=null;
+  try{ const parts=LUNAR_FMT.formatToParts(new Date(Date.UTC(y,m-1,d,3))); const mo=parts.find(p=>p.type==='month')?.value||'', dy=parts.find(p=>p.type==='day')?.value||'';
+    const leap=/윤|bis|leap/i.test(mo); r={month:+mo.replace(/[^0-9]/g,''), day:+dy.replace(/[^0-9]/g,''), leap}; }catch(e){}
+  lunarCache.set(ds,r); return r; }
+function lunarLabel(ds){ const l=lunarOf(ds); return l? `음력 ${l.leap?'윤':''}${l.month}월 ${l.day}일` : ''; }
+function holidayOf(ds){ const h=HOLIDAYS[ds.slice(5)]; if(h) return h; const l=lunarOf(ds); if(!l || l.leap) return '';
+  if(l.month===1 && (l.day===1||l.day===2)) return '설날';
+  if(l.month===4 && l.day===8) return '부처님오신날';
+  if(l.month===8 && l.day>=14 && l.day<=16) return '추석';
+  if(l.month===12){ const n=lunarOf(plusDays(ds,1)); if(n && n.month===1 && n.day===1 && !n.leap) return '설날'; }
+  return ''; }
 const accColor = a => (a && (a.color || CAL_COLORS[relOf(a)])) || '#64748b';
 const accById = id => DB.accounts.find(a=>a.id===id);
 const calEvents = () => (DB.calendar = DB.calendar || []);
@@ -1058,7 +1075,7 @@ function renderCalendar(){
   const byDay={}; eventsInRange(days[0],days[41]).forEach(o=>(byDay[o.date]=byDay[o.date]||[]).push(o));
   const sel=S.calDay||today, me=SES.acc, hide=S.calHide||[];
   const legend=DB.accounts.map(a=>`<span class="lg ${hide.includes(a.id)?'off':''}" onclick="calToggle('${a.id}')"><i style="background:${accColor(a)}"></i>${relIcon(a)} ${esc(a.name)}</span>`).join('');
-  const cells=days.map(d=>{ const ev=byDay[d]||[], hol=HOLIDAYS[d.slice(5)], dow=parseD(d).getDay();
+  const cells=days.map(d=>{ const ev=byDay[d]||[], hol=holidayOf(d), dow=parseD(d).getDay();
     return `<div class="cell ${ym(d)!==m?'other':''} ${d===today?'today':''} ${d===sel?'sel':''}" onclick="calPick('${d}')">
       <span class="dn ${dow===0||hol?'sun':dow===6?'sat':''}">${+d.slice(8)}</span>${hol?`<span class="hol">${hol}</span>`:''}
       ${ev.slice(0,3).map(chipHtml).join('')}
@@ -1078,7 +1095,7 @@ function renderCalendar(){
    <div class="calwrap">
     <div><div class="cal">${['일','월','화','수','목','금','토'].map((d,i)=>`<div class="dow ${i===0?'sun':i===6?'sat':''}">${d}</div>`).join('')}${cells}</div></div>
     <div class="calside">
-     <h4>${+sel.slice(5,7)}월 ${+sel.slice(8)}일 (${'일월화수목금토'[parseD(sel).getDay()]}) 일정</h4>${dayList}
+     <h4>${+sel.slice(5,7)}월 ${+sel.slice(8)}일 (${'일월화수목금토'[parseD(sel).getDay()]}) 일정 ${lunarLabel(sel)?`<span class="lunar">🌙 ${lunarLabel(sel)}</span>`:''}${holidayOf(sel)?` <span class="hol">${holidayOf(sel)}</span>`:''}</h4>${dayList}
      <h4 style="margin-top:14px">${e?'✏️ 일정 수정':'+ 내 일정 추가'} <span class="chipdot" style="background:${accColor(me)}"></span></h4>
      <div class="calform">
       <input id="ceT" placeholder="제목 (예: 가족 여행, 민준 학원)" value="${e?esc(e.title):''}">
