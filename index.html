@@ -267,7 +267,7 @@ header{padding-top:max(12px,env(safe-area-inset-top))}#auth{padding-top:max(20px
 
 <script>
 "use strict";
-const APP_VERSION = '2026.12.24-2';   // ⚠️ 고칠 때마다 version.json 과 함께 올립니다
+const APP_VERSION = '2026.12.25';   // ⚠️ 고칠 때마다 version.json 과 함께 올립니다
 /* =========================================================
    기본 설정 · 분류
    ========================================================= */
@@ -1981,7 +1981,7 @@ const imp=document.createElement('input'); imp.type='file'; imp.accept='.json'; 
 /* ---- 📱 휴대폰: 화면보다 넓은 표는 한 줄씩 카드로 ---- */
 const isNarrow = () => matchMedia('(max-width:760px)').matches;
 function cardifyTables(){
-  document.querySelectorAll('main table').forEach(t=>{
+  document.querySelectorAll('main table, #auth table').forEach(t=>{
     if(!isNarrow()){ t.classList.remove('mcard'); return; }
     if(t.classList.contains('mcard') || !t.offsetParent || t.dataset.nocard) return;
     const box=t.parentElement; const squeezed=[...(t.rows[0]?.cells||[])].some(c=>c.textContent.trim() && c.clientWidth<46);
@@ -1994,7 +1994,7 @@ function cardifyTables(){
     t.classList.add('mcard');
   });
 }
-let cardTimer=null; new MutationObserver(()=>{ clearTimeout(cardTimer); cardTimer=setTimeout(cardifyTables,30); }).observe(document.querySelector('main'),{childList:true,subtree:true});
+let cardTimer=null; const cardObs=new MutationObserver(()=>{ clearTimeout(cardTimer); cardTimer=setTimeout(cardifyTables,30); }); cardObs.observe(document.querySelector('main'),{childList:true,subtree:true}); cardObs.observe($('auth'),{childList:true,subtree:true});
 let wasNarrow=null; addEventListener('resize',()=>{ document.querySelectorAll('table.mcard').forEach(t=>t.classList.remove('mcard')); const n=isNarrow(); if(wasNarrow!==null && n!==wasNarrow && SES && S.tab==='tx') renderTxList(); wasNarrow=n; cardifyTables(); });
 
 /* =========================================================
