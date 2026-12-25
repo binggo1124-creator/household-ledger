@@ -92,6 +92,15 @@ svg text{font-family:inherit}
 .seg.calmode{display:flex;width:100%}.seg.calmode button{flex:1}
 .seg.calseg{display:flex;width:100%}.seg.calseg button{flex:1}
 .annitem{background:#f9fafb;border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:13px}
+.modal{display:none;position:fixed;inset:0;background:rgba(17,24,39,.55);z-index:50;align-items:center;justify-content:center;padding:16px}
+.modal.on{display:flex}
+.modal .sheet{background:#fff;border-radius:16px;width:100%;max-width:520px;max-height:90vh;overflow:auto;padding:16px 18px;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+.modal .mhd{display:flex;justify-content:space-between;align-items:center;gap:8px;position:sticky;top:-16px;background:#fff;padding:6px 0 10px;margin-top:-6px;z-index:1;font-size:16px}
+body.noscroll{overflow:hidden}
+.calbtns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:12px}
+.calbtns .btn{padding:10px 4px;font-size:13px}
+.btn.annbtn{background:#7c3aed}
+@media(max-width:760px){.modal{align-items:flex-end;padding:0}.modal .sheet{max-width:none;border-radius:16px 16px 0 0;max-height:88vh;padding:14px 14px calc(14px + env(safe-area-inset-bottom))}}
 .lunar{font-size:12px;font-weight:500;color:#6b7280;background:#f3f4f6;border-radius:99px;padding:2px 8px;margin-left:4px;white-space:nowrap}
 .calside .hol{font-size:12px;color:#dc2626;font-weight:600}
 .evrow{background:#f9fafb;border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:13px}
@@ -195,6 +204,7 @@ header{padding-top:max(12px,env(safe-area-inset-top))}#auth{padding-top:max(20px
 </head>
 <body>
 <div id="auth"></div>
+<div id="modal" class="modal" onclick="if(event.target===this)closeModal()"><div class="sheet" role="dialog" aria-modal="true"><div class="mhd"><b id="mTitle"></b><button class="btn sub sm" onclick="closeModal()" aria-label="닫기">✕ 닫기</button></div><div id="mBody"></div></div></div>
 <div id="app" style="display:none">
 <header>
   <h1 id="famTitle">💰 우리 가족 재무 로드맵</h1>
@@ -274,7 +284,7 @@ header{padding-top:max(12px,env(safe-area-inset-top))}#auth{padding-top:max(20px
 
 <script>
 "use strict";
-const APP_VERSION = '2026.12.26-2';   // ⚠️ 고칠 때마다 version.json 과 함께 올립니다
+const APP_VERSION = '2026.12.26-3';   // ⚠️ 고칠 때마다 version.json 과 함께 올립니다
 /* =========================================================
    기본 설정 · 분류
    ========================================================= */
@@ -835,7 +845,7 @@ async function tryResume(){
 let lastTouch=0; ['click','keydown','touchstart'].forEach(e=>addEventListener(e,()=>{ if(Date.now()-lastTouch>15000){ lastTouch=Date.now(); touchResume(); } },{passive:true}));
 async function logout(silent){
   clearResume();
-  await saveChain; SES=null; VIEW=null; pending=null; S.calEdit=null; S.annEdit=null; S.calMode='ev'; S.calHide=[]; hideBanner();
+  await saveChain; SES=null; VIEW=null; pending=null; S.calEdit=null; S.annEdit=null; S.calMode='ev'; S.calHide=[]; try{ closeModal(); }catch(e){} hideBanner();
   ['dash','fixed','budget','debt','asset','goal','analysis','roadmap','stash','kplan','kbank','kgoal','settings','help'].forEach(id=>{ const e=$(id); if(e) e.innerHTML=''; });
   $('txTable').innerHTML='';
   showLogin();
@@ -1107,27 +1117,8 @@ function renderCalendar(){
     <div><div class="cal">${['일','월','화','수','목','금','토'].map((d,i)=>`<div class="dow ${i===0?'sun':i===6?'sat':''}">${d}</div>`).join('')}${cells}</div></div>
     <div class="calside">
      <h4>${+sel.slice(5,7)}월 ${+sel.slice(8)}일 (${'일월화수목금토'[parseD(sel).getDay()]}) 일정 ${lunarLabel(sel)?`<span class="lunar">🌙 ${lunarLabel(sel)}</span>`:''}${holidayOf(sel)?` <span class="hol">${holidayOf(sel)}</span>`:''}</h4>${dayAll}
-     <div class="seg calmode" style="margin-top:14px"><button type="button" class="${S.calMode!=='ann'?'on':''}" onclick="calSetMode('ev')">📅 일정 추가</button><button type="button" class="${S.calMode==='ann'?'on':''}" onclick="calSetMode('ann')">🎂 기념일</button></div>
-     ${S.calMode==='ann'? annPanel() : `
-     <h4 style="margin-top:4px">${e?'✏️ 일정 수정':'+ 내 일정 추가'} <span class="chipdot" style="background:${accColor(me)}"></span></h4>
-     <div class="calform">
-      <input id="ceT" placeholder="제목 (예: 가족 여행, 민준 학원)" value="${e?esc(e.title):''}">
-      <div class="fbox"><div class="flbl">① 시작</div>
-       <div class="row"><label class="mini">시작일<input type="date" id="ceD" value="${e?e.date:sel}" onchange="calFormSync('start')"></label><label class="mini"><span>시작 시간 <small class="muted">(선택)</small></span><input type="time" id="ceTm" value="${e?e.time||'':''}" onchange="calFormSync()"></label></div></div>
-      <div class="fbox"><div class="flbl">② 끝</div>
-       <div class="row"><label class="mini">끝나는 날<input type="date" id="ceE" value="${e?(e.endDate||e.date):sel}" onchange="calFormSync()"></label><label class="mini"><span>끝나는 시간 <small class="muted">(선택)</small></span><input type="time" id="ceTe" value="${e?e.endTime||'':''}" onchange="calFormSync()"></label></div>
-       <div id="ceSum" class="muted" style="font-size:12px"></div></div>
-      <input id="ceM" placeholder="메모 (선택)" value="${e?esc(e.memo||''):''}">
-      <div class="row"><button class="btn" id="ceBtn" onclick="calSave()">${e?'수정 저장':'추가'}</button>${e?'<button class="btn sub" onclick="S.calEdit=null;renderCalendar()">취소</button>':''}</div>
-      <p class="muted" style="margin:0">📆 여행·캠프처럼 <b>여러 날</b> 일정은 ‘끝나는 날’을 바꾸면 그 기간이 모두 표시됩니다.<br>🎂 생일·결혼기념일·제사처럼 <b>매년 돌아오는 날</b>은 위 [🎂 기념일] 탭에서 양력·음력으로 등록하세요.</p>
-     </div>
-`}
-     <h4 style="margin-top:14px">⏰ 앞으로 2주 일정</h4>
-     ${upAnn.map(({a,d})=>`<div class="muted" style="margin:3px 0"><span class="chipdot" style="background:${ANN_COLOR}"></span> ${fmtMD(d)} <b style="color:var(--text)">${ANN_KIND[a.kind]?.[0]||'🎉'} ${esc(a.title)}</b> <span class="tag">${dday(d)}</span>${annYears(a,d)?` ${annYears(a,d)}`:''}</div>`).join('')}
-     ${up.map(o=>`<div class="muted" style="margin:3px 0"><span class="chipdot" style="background:${accColor(accById(o.ev.owner))}"></span> ${o.days>1?occLabel(o):fmtMD(o.start)} ${o.days>1?(o.ev.time||''):timeLabel(o.ev)} <b style="color:var(--text)">${esc(o.ev.title)}</b></div>`).join('')}${up.length||upAnn.length?'':'<p class="muted">예정된 일정이 없습니다.</p>'}
-    </div></div>
-   <p class="muted" style="margin:8px 0 0">📌 캘린더는 가족 모두가 함께 봅니다 (가계부와 달리 암호화되지 않으니 비밀번호·계좌번호 같은 민감한 내용은 적지 마세요). 수정·삭제는 일정을 만든 본인만 할 수 있습니다.</p>`;
-  calFormSync(); annSync();
+     <div class="calbtns"><button class="btn" onclick="openEventModal()">＋ 일정 추가</button><button class="btn annbtn" onclick="openAnnModal()">🎂 기념일</button><button class="btn sub" onclick="openUpcomingModal()">⏰ 다가오는 일정</button></div>
+    </div></div>`;
 }
 const DOW='일월화수목금토';
 function calFormSync(what){ const d=$('ceD'), e=$('ceE'); if(!d||!e) return;
@@ -1144,7 +1135,7 @@ function timeLabel(ev,o){ const t1=ev.time||'', t2=ev.endTime||'';
 function calMove(k){ S.calM=addMonths(S.calM||todayStr().slice(0,7),k); renderCalendar(); }
 function calPick(d){ S.calDay=d; if(ym(d)!==S.calM) S.calM=ym(d); renderCalendar(); }
 function calToggle(id){ S.calHide=S.calHide||[]; S.calHide = S.calHide.includes(id)? S.calHide.filter(x=>x!==id) : [...S.calHide,id]; renderCalendar(); }
-function calEdit(id){ S.calEdit=id; renderCalendar(); $('ceT').focus(); }
+function calEdit(id){ openEventModal(id); }
 function calSave(){
   const title=$('ceT').value.trim(), date=$('ceD').value; if(!title||!date) return alert('제목과 시작일을 입력하세요.');
   let endDate=$('ceE').value||date; if(endDate<date) return alert('끝나는 날이 시작일보다 빠릅니다.');
@@ -1160,7 +1151,7 @@ function calSave(){
   const data={title,date,endDate,time,endTime,repeat,until,memo:$('ceM').value.trim()};
   if(S.calEdit){ const ev=calEvents().find(x=>x.id===S.calEdit); if(ev && ev.owner===SES.acc.id) Object.assign(ev,data); S.calEdit=null; }
   else calEvents().push({id:uid(),owner:SES.acc.id,createdAt:todayStr(),exdates:[],...data});
-  S.calDay=date; S.calM=ym(date); persist(); renderCalendar();
+  S.calDay=date; S.calM=ym(date); persist(); closeModal(); renderCalendar();
 }
 function calDel(id, onlyStart){ const ev=calEvents().find(x=>x.id===id); if(!ev||ev.owner!==SES.acc.id) return; const n=evDays(ev);
   if(onlyStart){ if(!confirm(n>1? `${fmtMD(onlyStart)}~${fmtMD(plusDays(onlyStart,n-1))} 이번 회차만 삭제할까요? (다른 반복은 유지)` : `${onlyStart} 하루만 삭제할까요? (다른 날 반복은 유지)`)) return; ev.exdates=[...(ev.exdates||[]),onlyStart]; }
@@ -1194,7 +1185,7 @@ function annPanel(){
   const list = anns().map(x=>({x,next:annNext(x)})).sort((p,q)=>(p.next||'9999').localeCompare(q.next||'9999'));
   const kinds = Object.entries(ANN_KIND).map(([k,[e,l]])=>`<option value="${k}" ${(a?a.kind:'birthday')===k?'selected':''}>${e} ${l}</option>`).join('');
   return `
-   <h4 style="margin-top:4px">${a?'✏️ 기념일 수정':'🎂 기념일 등록'} <span class="chipdot" style="background:${ANN_COLOR}"></span> <small class="muted">— 매년 자동으로 표시돼요</small></h4>
+
    <div class="calform">
     <div class="row" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:8px"><select id="anK" onchange="annSync()">${kinds}</select><input id="anT" placeholder="이름 (예: 엄마 생일)" value="${a?esc(a.title):''}"></div>
     <div class="fbox"><div class="flbl">📅 날짜</div>
@@ -1202,10 +1193,10 @@ function annPanel(){
      <div class="row"><label class="mini">월<select id="anM" onchange="annSync()">${[...Array(12)].map((_,i)=>`<option value="${i+1}" ${(a?+a.month:+todayStr().slice(5,7))===i+1?'selected':''}>${i+1}월</option>`).join('')}</select></label>
       <label class="mini">일<select id="anD" onchange="annSync()">${[...Array(31)].map((_,i)=>`<option value="${i+1}" ${(a?+a.day:+todayStr().slice(8))===i+1?'selected':''}>${i+1}일</option>`).join('')}</select></label></div>
      <label class="mini" id="anLW" style="flex-direction:row;align-items:center;gap:6px;display:${cal==='lunar'?'flex':'none'}"><input type="checkbox" id="anL" style="width:auto;height:auto" ${a&&a.leap?'checked':''} onchange="annSync()"> 윤달 <small class="muted">(윤달이 있는 해에만 표시돼요)</small></label>
-     <div class="row"><label class="mini"><span>처음 해 <small class="muted">(선택)</small></span><input id="anY" type="number" inputmode="numeric" placeholder="예: 1984 → 나이·주년 계산" value="${a&&a.year?a.year:''}" oninput="annSync()"></label></div>
+     <div class="row"><label class="mini"><span>처음 해 <small class="muted">(선택 · 나이·주년)</small></span><input id="anY" type="number" inputmode="numeric" placeholder="예: 1984" value="${a&&a.year?a.year:''}" oninput="annSync()"></label></div>
      <div id="anSum" class="muted" style="font-size:12px"></div></div>
     <input id="anMemo" placeholder="메모 (선택)" value="${a?esc(a.memo||''):''}">
-    <div class="row"><button class="btn" id="anBtn" onclick="annSave()">${a?'수정 저장':'등록'}</button>${a?'<button class="btn sub" onclick="S.annEdit=null;renderCalendar()">취소</button>':''}</div>
+    <div class="row"><button class="btn" id="anBtn" onclick="annSave()">${a?'수정 저장':'등록'}</button>${a?'<button class="btn sub" onclick="openAnnModal()">취소</button>':''}</div>
    </div>
    <h4 style="margin-top:14px">📋 우리 가족 기념일 (${list.length})</h4>
    ${list.map(({x,next})=>{ const o=accById(x.owner), mine=x.owner===me.id;
@@ -1227,11 +1218,43 @@ function annSave(){ const r=annRead(); if(!r.title) return alert('기념일 이�
   if(S.annEdit){ const a=anns().find(x=>x.id===S.annEdit); if(a && a.owner===SES.acc.id) Object.assign(a,r); S.annEdit=null; }
   else anns().push({id:uid(), owner:SES.acc.id, createdAt:todayStr(), ...r});
   const nx=annNext(r); if(nx){ S.calDay=nx; S.calM=ym(nx); }
-  persist(); renderCalendar(); }
-function annEdit(id){ S.calMode='ann'; S.annEdit=id; const a=anns().find(x=>x.id===id); if(a) S.annCal=a.cal; renderCalendar(); $('anT')?.focus(); }
+  persist(); renderCalendar(); openAnnModal(); }
+function annEdit(id){ openAnnModal(id); }
 function annDel(id){ const a=anns().find(x=>x.id===id); if(!a||a.owner!==SES.acc.id) return; if(!confirm(`'${a.title}' 기념일을 삭제할까요? (매년 표시가 모두 사라져요)`)) return;
-  DB.anniversaries=anns().filter(x=>x.id!==id); if(S.annEdit===id) S.annEdit=null; persist(); renderCalendar(); }
-function calSetMode(m){ S.calMode=m; S.calEdit=null; S.annEdit=null; renderCalendar(); }
+  DB.anniversaries=anns().filter(x=>x.id!==id); if(S.annEdit===id) S.annEdit=null; persist(); renderCalendar(); if($('modal').classList.contains('on') && $('anK')) openAnnModal(); }
+function calSetMode(m){ if(m==='ann') openAnnModal(); else openEventModal(); }
+
+/* ---- 🪟 캘린더 작성 창 (대시보드를 짧게 유지) ---- */
+function openModal(title, html){ $('mTitle').innerHTML=title; $('mBody').innerHTML=html; $('modal').classList.add('on'); document.body.classList.add('noscroll'); setTimeout(()=>{ const f=$('mBody').querySelector('input:not([type=checkbox]),select'); if(f && !isNarrow()) f.focus(); },50); }
+function closeModal(){ $('modal').classList.remove('on'); document.body.classList.remove('noscroll'); $('mBody').innerHTML=''; S.calEdit=null; S.annEdit=null; }
+addEventListener('keydown',e=>{ if(e.key==='Escape' && $('modal')?.classList.contains('on')) closeModal(); });
+function openEventModal(editId){
+  S.calEdit=editId||null; const me=SES.acc, sel=S.calDay||todayStr();
+  const e = S.calEdit? calEvents().find(x=>x.id===S.calEdit) : null;
+  openModal(`${e?'✏️ 일정 수정':'＋ 내 일정 추가'} <span class="chipdot" style="background:${accColor(me)}"></span>`, `
+     <div class="calform">
+      <input id="ceT" placeholder="제목 (예: 가족 여행, 민준 학원)" value="${e?esc(e.title):''}">
+      <div class="fbox"><div class="flbl">① 시작</div>
+       <div class="row"><label class="mini">시작일<input type="date" id="ceD" value="${e?e.date:sel}" onchange="calFormSync('start')"></label><label class="mini"><span>시작 시간 <small class="muted">(선택)</small></span><input type="time" id="ceTm" value="${e?e.time||'':''}" onchange="calFormSync()"></label></div></div>
+      <div class="fbox"><div class="flbl">② 끝</div>
+       <div class="row"><label class="mini">끝나는 날<input type="date" id="ceE" value="${e?(e.endDate||e.date):sel}" onchange="calFormSync()"></label><label class="mini"><span>끝나는 시간 <small class="muted">(선택)</small></span><input type="time" id="ceTe" value="${e?e.endTime||'':''}" onchange="calFormSync()"></label></div>
+       <div id="ceSum" class="muted" style="font-size:12px"></div></div>
+      <input id="ceM" placeholder="메모 (선택)" value="${e?esc(e.memo||''):''}">
+      <div class="row"><button class="btn" id="ceBtn" onclick="calSave()">${e?'수정 저장':'추가'}</button>${e?'<button class="btn sub" onclick="closeModal()">취소</button>':''}</div>
+      <p class="muted" style="margin:0">📆 여행·캠프처럼 <b>여러 날</b> 일정은 ‘끝나는 날’을 바꾸면 그 기간이 모두 표시됩니다.<br>🎂 생일·결혼기념일·제사처럼 <b>매년 돌아오는 날</b>은 위 [🎂 기념일] 탭에서 양력·음력으로 등록하세요.</p>
+     </div>
+  <p class="muted" style="margin:10px 0 0;font-size:12px">📌 캘린더는 가족 모두가 함께 봅니다. 비밀번호·계좌번호 같은 민감한 내용은 적지 마세요.</p>`);
+  calFormSync();
+}
+function openAnnModal(editId){ S.annEdit=editId||null; const a=S.annEdit? anns().find(x=>x.id===S.annEdit):null; if(a) S.annCal=a.cal;
+  openModal(`${a?'✏️ 기념일 수정':'🎂 기념일'} <small class="muted" style="font-weight:400">매년 자동 표시</small>`, annPanel()); annSync(); }
+function openUpcomingModal(){ const today=todayStr();
+  const upAnn=[]; for(let i=0;i<14;i++){ const d=plusDays(today,i); annsOn(d).forEach(a=>upAnn.push({a,d})); }
+  const seen=new Set(); const up=eventsInRange(today, plusDays(today,13)).filter(o=>{ const k=o.ev.id+'@'+o.start; if(seen.has(k)) return false; seen.add(k); return true; }).slice(0,20);
+  openModal('⏰ 앞으로 2주 일정', `
+     ${upAnn.map(({a,d})=>`<div class="muted" style="margin:3px 0"><span class="chipdot" style="background:${ANN_COLOR}"></span> ${fmtMD(d)} <b style="color:var(--text)">${ANN_KIND[a.kind]?.[0]||'🎉'} ${esc(a.title)}</b> <span class="tag">${dday(d)}</span>${annYears(a,d)?` ${annYears(a,d)}`:''}</div>`).join('')}
+     ${up.map(o=>`<div class="muted" style="margin:3px 0"><span class="chipdot" style="background:${accColor(accById(o.ev.owner))}"></span> ${o.days>1?occLabel(o):fmtMD(o.start)} ${o.days>1?(o.ev.time||''):timeLabel(o.ev)} <b style="color:var(--text)">${esc(o.ev.title)}</b></div>`).join('')}${up.length||upAnn.length?'':'<p class="muted">예정된 일정이 없습니다.</p>'}
+`); }
 
 /* =========================================================
    화면: 자녀 대시보드 (수입·지출만)
