@@ -87,7 +87,8 @@ svg text{font-family:inherit}
 .chip{display:block;margin-top:2px;padding:1px 5px;border-radius:4px;color:#fff;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .more{font-size:11px;color:var(--sub)}
 .calside h4{margin:0 0 8px;font-size:14px}
-.chip.ann{background:#fff!important;border:1.5px solid;font-weight:600}
+.chip.ann{background:#f5f3ff!important;border:1.5px solid;font-weight:600}
+.tag.annby{background:#f5f3ff;color:#6d28d9}
 .seg.calmode{display:flex;width:100%}.seg.calmode button{flex:1}
 .seg.calseg{display:flex;width:100%}.seg.calseg button{flex:1}
 .annitem{background:#f9fafb;border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:13px}
@@ -273,7 +274,7 @@ header{padding-top:max(12px,env(safe-area-inset-top))}#auth{padding-top:max(20px
 
 <script>
 "use strict";
-const APP_VERSION = '2026.12.26';   // ⚠️ 고칠 때마다 version.json 과 함께 올립니다
+const APP_VERSION = '2026.12.26-2';   // ⚠️ 고칠 때마다 version.json 과 함께 올립니다
 /* =========================================================
    기본 설정 · 분류
    ========================================================= */
@@ -1101,7 +1102,7 @@ function renderCalendar(){
   box.innerHTML = `
    <div class="row between"><h3 style="margin:0">📅 가족 캘린더</h3>
     <div class="row"><button class="btn sub sm" onclick="calMove(-1)">◀</button><b style="font-size:16px;min-width:110px;text-align:center">${Y}년 ${M}월</b><button class="btn sub sm" onclick="calMove(1)">▶</button><button class="btn sub sm" onclick="S.calM=todayStr().slice(0,7);S.calDay=todayStr();renderCalendar()">오늘</button></div></div>
-   <div class="legend calleg" style="margin:8px 0">${legend}<span class="muted">· 이름을 누르면 보이기/숨기기</span></div>
+   <div class="legend calleg" style="margin:8px 0">${legend}<span class="lg ${hide.includes('__ann')?'off':''}" onclick="calToggle('__ann')"><i style="background:${ANN_COLOR}"></i>🎂 기념일</span><span class="muted">· 누르면 보이기/숨기기</span></div>
    <div class="calwrap">
     <div><div class="cal">${['일','월','화','수','목','금','토'].map((d,i)=>`<div class="dow ${i===0?'sun':i===6?'sat':''}">${d}</div>`).join('')}${cells}</div></div>
     <div class="calside">
@@ -1122,7 +1123,7 @@ function renderCalendar(){
      </div>
 `}
      <h4 style="margin-top:14px">⏰ 앞으로 2주 일정</h4>
-     ${upAnn.map(({a,d})=>`<div class="muted" style="margin:3px 0"><span class="chipdot" style="background:${accColor(accById(a.owner))}"></span> ${fmtMD(d)} <b style="color:var(--text)">${ANN_KIND[a.kind]?.[0]||'🎉'} ${esc(a.title)}</b> <span class="tag">${dday(d)}</span>${annYears(a,d)?` ${annYears(a,d)}`:''}</div>`).join('')}
+     ${upAnn.map(({a,d})=>`<div class="muted" style="margin:3px 0"><span class="chipdot" style="background:${ANN_COLOR}"></span> ${fmtMD(d)} <b style="color:var(--text)">${ANN_KIND[a.kind]?.[0]||'🎉'} ${esc(a.title)}</b> <span class="tag">${dday(d)}</span>${annYears(a,d)?` ${annYears(a,d)}`:''}</div>`).join('')}
      ${up.map(o=>`<div class="muted" style="margin:3px 0"><span class="chipdot" style="background:${accColor(accById(o.ev.owner))}"></span> ${o.days>1?occLabel(o):fmtMD(o.start)} ${o.days>1?(o.ev.time||''):timeLabel(o.ev)} <b style="color:var(--text)">${esc(o.ev.title)}</b></div>`).join('')}${up.length||upAnn.length?'':'<p class="muted">예정된 일정이 없습니다.</p>'}
     </div></div>
    <p class="muted" style="margin:8px 0 0">📌 캘린더는 가족 모두가 함께 봅니다 (가계부와 달리 암호화되지 않으니 비밀번호·계좌번호 같은 민감한 내용은 적지 마세요). 수정·삭제는 일정을 만든 본인만 할 수 있습니다.</p>`;
@@ -1166,6 +1167,7 @@ function calDel(id, onlyStart){ const ev=calEvents().find(x=>x.id===id); if(!ev|
   else { if(!confirm(`'${ev.title}' 일정을 ${ev.repeat&&ev.repeat!=='none'?'반복 전체 ':''}삭제할까요?`)) return; DB.calendar=calEvents().filter(x=>x.id!==id); }
   if(S.calEdit===id) S.calEdit=null; persist(); renderCalendar(); }
 /* ---- 🎂 기념일 (매년 반복, 양력/음력) ---- */
+const ANN_COLOR='#7c3aed';   // 기념일은 누가 등록해도 같은 색
 const ANN_KIND={birthday:['🎂','생일'],wedding:['💍','결혼기념일'],memorial:['🕯️','제사·기일'],etc:['🎉','기념일']};
 const anns = () => (DB.anniversaries = DB.anniversaries || []);
 function annMatch(a, ds){ const y=+ds.slice(0,4); if(a.year && y<+a.year) return false;
@@ -1175,15 +1177,15 @@ function annMatch(a, ds){ const y=+ds.slice(0,4); if(a.year && y<+a.year) return
   if(l.day===+a.day) return true;
   if(+a.day===30 && l.day===29){ const n=lunarOf(plusDays(ds,1)); return !!n && (n.month!==l.month || !!n.leap!==!!l.leap); }  // 그해 그 달이 29일까지면 29일에
   return false; }
-function annsOn(ds){ const hide=S.calHide||[]; return anns().filter(a=>!hide.includes(a.owner) && annMatch(a,ds)); }
+function annsOn(ds){ if((S.calHide||[]).includes('__ann')) return []; return anns().filter(a=>annMatch(a,ds)); }
 function annNext(a, from){ from=from||todayStr(); for(let i=0;i<800;i++){ const d=plusDays(from,i); if(annMatch(a,d)) return d; } return null; }
 function annYears(a, ds){ if(!a.year||!ds) return ''; const n=+ds.slice(0,4)-(+a.year); if(n<=0) return '';
   return a.kind==='birthday'? `만 ${n}세` : a.kind==='memorial'? `${n}주기` : `${n}주년`; }
 function annDateLabel(a){ return `${a.cal==='lunar'?'음력 '+(a.leap?'윤':''):'양력 '}${a.month}월 ${a.day}일`; }
 function dday(ds){ const n=Math.round((parseD(ds)-parseD(todayStr()))/864e5); return n===0?'오늘':n>0?`D-${n}`:`D+${-n}`; }
-function annChip(a){ const col=accColor(accById(a.owner)); return `<span class="chip ann" style="border-color:${col};color:${col}" title="${esc(a.title)} · ${annDateLabel(a)}">${ANN_KIND[a.kind]?.[0]||'🎉'}${esc(a.title)}</span>`; }
-function annRow(a, ds, mine){ const col=accColor(accById(a.owner)), o=accById(a.owner), yrs=annYears(a,ds);
-  return `<div class="evrow annrow" style="border-left:4px solid ${col}"><div class="row between"><b>${ANN_KIND[a.kind]?.[0]||'🎉'} ${esc(a.title)}</b><span class="muted">${o?relIcon(o)+' '+esc(o.name):''}</span></div>
+function annChip(a){ const col=ANN_COLOR; return `<span class="chip ann" style="border-color:${col};color:${col}" title="${esc(a.title)} · ${annDateLabel(a)}">${ANN_KIND[a.kind]?.[0]||'🎉'}${esc(a.title)}</span>`; }
+function annRow(a, ds, mine){ const col=ANN_COLOR, o=accById(a.owner), yrs=annYears(a,ds);
+  return `<div class="evrow annrow" style="border-left:4px solid ${col}"><div class="row between"><b>${ANN_KIND[a.kind]?.[0]||'🎉'} ${esc(a.title)}</b><span class="tag annby">등록: ${o?relIcon(o)+' '+esc(o.name):'(삭제된 아이디)'}</span></div>
    <div class="muted">🔁 매년 · ${annDateLabel(a)}${yrs?` · <b style="color:var(--text)">${yrs}</b>`:''}</div>${a.memo?`<div class="muted">${esc(a.memo)}</div>`:''}
    ${mine?`<div class="row" style="margin-top:4px"><button class="btn sub sm" onclick="annEdit('${a.id}')">수정</button><button class="btn sub sm" onclick="annDel('${a.id}')">삭제</button></div>`:''}</div>`; }
 function annPanel(){
@@ -1192,7 +1194,7 @@ function annPanel(){
   const list = anns().map(x=>({x,next:annNext(x)})).sort((p,q)=>(p.next||'9999').localeCompare(q.next||'9999'));
   const kinds = Object.entries(ANN_KIND).map(([k,[e,l]])=>`<option value="${k}" ${(a?a.kind:'birthday')===k?'selected':''}>${e} ${l}</option>`).join('');
   return `
-   <h4 style="margin-top:4px">${a?'✏️ 기념일 수정':'🎂 기념일 등록'} <span class="chipdot" style="background:${accColor(me)}"></span> <small class="muted">— 매년 자동으로 표시돼요</small></h4>
+   <h4 style="margin-top:4px">${a?'✏️ 기념일 수정':'🎂 기념일 등록'} <span class="chipdot" style="background:${ANN_COLOR}"></span> <small class="muted">— 매년 자동으로 표시돼요</small></h4>
    <div class="calform">
     <div class="row" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:8px"><select id="anK" onchange="annSync()">${kinds}</select><input id="anT" placeholder="이름 (예: 엄마 생일)" value="${a?esc(a.title):''}"></div>
     <div class="fbox"><div class="flbl">📅 날짜</div>
@@ -1207,8 +1209,8 @@ function annPanel(){
    </div>
    <h4 style="margin-top:14px">📋 우리 가족 기념일 (${list.length})</h4>
    ${list.map(({x,next})=>{ const o=accById(x.owner), mine=x.owner===me.id;
-     return `<div class="annitem" style="border-left:4px solid ${accColor(o)}"><div class="row between"><b>${ANN_KIND[x.kind]?.[0]||'🎉'} ${esc(x.title)}</b><span class="tag">${next?dday(next):'-'}</span></div>
-      <div class="muted" style="font-size:12px">${annDateLabel(x)}${next?` → 다음: ${next.slice(0,4)}.${fmtMD(next).replace('/','.')}(${DOW[parseD(next).getDay()]})`:''}${annYears(x,next)?` · ${annYears(x,next)}`:''} · ${o?relIcon(o)+' '+esc(o.name):''}</div>
+     return `<div class="annitem" style="border-left:4px solid ${ANN_COLOR}"><div class="row between"><b>${ANN_KIND[x.kind]?.[0]||'🎉'} ${esc(x.title)}</b><span class="tag">${next?dday(next):'-'}</span></div>
+      <div class="muted" style="font-size:12px">${annDateLabel(x)}${next?` → 다음: ${next.slice(0,4)}.${fmtMD(next).replace('/','.')}(${DOW[parseD(next).getDay()]})`:''}${annYears(x,next)?` · ${annYears(x,next)}`:''}</div><div class="muted" style="font-size:12px">등록: ${o?relIcon(o)+' '+esc(o.name):'(삭제된 아이디)'}</div>
       ${mine?`<div class="row" style="margin-top:4px"><button class="btn sub sm" onclick="annEdit('${x.id}')">수정</button><button class="btn sub sm" onclick="annDel('${x.id}')">삭제</button></div>`:''}</div>`; }).join('') || '<p class="muted">아직 기념일이 없어요. 가족 생일부터 등록해 보세요! 🎂</p>'}`;
 }
 function annCal(c){ S.annCal=c; document.querySelectorAll('.calseg button').forEach(b=>b.classList.toggle('on',b.dataset.c===c)); annSync(); }
